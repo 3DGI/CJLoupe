@@ -22,7 +22,7 @@
     "react-dom": "^19.2.5",
     "tailwind-merge": "^3.5.0",
     "three": "^0.181.2",
-    "vimoc": "git+https://github.com/3DGI/vimoc.git#c8e0991cf87be5d49dd1b19add2467fbda23a70d"
+    "vimoc": "git+https://github.com/3DGI/vimoc.git#24e11f09b7887a1a632a85de1480965f01efbfa0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

@@ -15,7 +15,7 @@
         "react-dom": "^19.2.5",
         "tailwind-merge": "^3.5.0",
         "three": "^0.181.2",
-        "vimoc": "git+https://github.com/3DGI/vimoc.git#c8e0991cf87be5d49dd1b19add2467fbda23a70d",
+        "vimoc": "git+https://github.com/3DGI/vimoc.git#24e11f09b7887a1a632a85de1480965f01efbfa0",
       },
       "devDependencies": {
         "@eslint/js": "^9.39.4",
@@ -499,7 +499,7 @@
 
     "use-sync-external-store": ["use-sync-external-store@1.6.0", "", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-Pp6GSwGP/NrPIrxVFAIkOQeyw8lFenOHijQWkUTrDvrF4ALqylP2C/KCkeS9dpUM3KvYRQhna5vt7IL95+ZQ9w=="],
 
-    "vimoc": ["vimoc@github:3DGI/vimoc#c8e0991", { "peerDependencies": { "three": "^0.181.2" }, "optionalPeers": ["three"] }, "3DGI-vimoc-c8e0991", "sha512-WgqGBhJBEP5MjAwWRT1JU0nisHm9POdoMQh1X0Iyw7Q8DzxokceKjI2NW2FEL7LJxXNfJGUvi+Y23U/XPP0xgw=="],
+    "vimoc": ["vimoc@github:3DGI/vimoc#24e11f0", { "peerDependencies": { "3d-tiles-renderer": "0.5.3", "@bertt/3dtilesrenderer-styling-plugin": "0.1.0", "maplibre-gl": "6.15.0", "three": "^0.181.2 || ^0.185.1", "tweakpane": "^1.6.1" }, "optionalPeers": ["3d-tiles-renderer", "@bertt/3dtilesrenderer-styling-plugin", "maplibre-gl", "three", "tweakpane"] }, "3DGI-vimoc-24e11f0", "sha512-5KYfJ58dJbgynv8C4cEJlCbOiPg7y80L+76gVEk54wpiQj7/y+h0LEHUO5RS0RcOc8/Iv7HAl9+heJwvoTd7oQ=="],
 
     "vite": ["vite@8.0.8", "", { "dependencies": { "lightningcss": "^1.32.0", "picomatch": "^4.0.4", "postcss": "^8.5.8", "rolldown": "1.0.0-rc.15", "tinyglobby": "^0.2.15" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.1.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-dbU7/iLVa8KZALJyLOBOQ88nOXtNG8vxKuOT4I2mD+Ya70KPceF4IAmDsmU0h1Qsn5bPrvsY9HJstCRh3hG6Uw=="],
 

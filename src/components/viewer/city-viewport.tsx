@@ -20,6 +20,8 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import type { CityViewportHandle } from './viewport-handle'
+import { createViewportLighting } from './viewport-lighting'
+import type { ViewportLighting } from './viewport-lighting'
 
 import {
   CAMERA_FOCAL_LENGTH_MAX,
@@ -152,7 +154,7 @@ type Runtime = LayerState & {
   camera: ViewerCamera
   arcball: ArcballControls
   transform: TransformControls
-  cameraLightRig: THREE.Group
+  lighting: ViewportLighting
   handleGroup: THREE.Group
   edgeGroup: THREE.Group
   annotationGroup: THREE.Group
@@ -182,11 +184,6 @@ type Runtime = LayerState & {
   featureDrafts: Map<string, Vec3[]>
   isArcballInteracting: boolean
   editPivot: Vec3 | null
-  ambientLight: THREE.AmbientLight
-  hemisphereLight: THREE.HemisphereLight
-  keyLight: THREE.DirectionalLight
-  fillLight: THREE.DirectionalLight
-  rimLight: THREE.DirectionalLight
 }
 
 
@@ -613,33 +610,7 @@ function CityViewport({
     transform.enabled = false
     scene.add(transform.getHelper())
 
-    const cameraLightRig = new THREE.Group()
-    scene.add(cameraLightRig)
-
-    const ambientLight = new THREE.AmbientLight('#f4f6f8', 0.8)
-    scene.add(ambientLight)
-
-    const hemisphereLight = new THREE.HemisphereLight('#ebf0f4', '#51606f', 0.5)
-    hemisphereLight.position.set(0, 0, 1)
-    scene.add(hemisphereLight)
-
-    const keyLight = new THREE.DirectionalLight('#fff5ea', 1.35)
-    keyLight.position.set(1.8, -1.4, 1.8)
-    keyLight.target.position.set(0, 0, -5)
-    cameraLightRig.add(keyLight)
-    cameraLightRig.add(keyLight.target)
-
-    const fillLight = new THREE.DirectionalLight('#d7e4ee', 0.38)
-    fillLight.position.set(-1.6, 1.2, 0.9)
-    fillLight.target.position.set(0, 0, -5)
-    cameraLightRig.add(fillLight)
-    cameraLightRig.add(fillLight.target)
-
-    const rimLight = new THREE.DirectionalLight('#f8fbff', 0.52)
-    rimLight.position.set(-0.7, -2.3, 2.4)
-    rimLight.target.position.set(0, 0, -4)
-    cameraLightRig.add(rimLight)
-    cameraLightRig.add(rimLight.target)
+    const lighting = createViewportLighting(scene)
 
     const layerState = createLayerState({ theme: themeRef.current, appearanceMode: appearanceModeRef.current, attributeColor: attributeColorRef.current })
     const rootGroup = layerState.rootGroup
@@ -690,7 +661,7 @@ function CityViewport({
       arcball,
       transform,
       rootGroup,
-      cameraLightRig,
+      lighting,
       handleGroup,
       edgeGroup,
       annotationGroup,
@@ -721,11 +692,6 @@ function CityViewport({
       sceneScale: 1,
       isArcballInteracting: false,
       editPivot: null,
-      ambientLight,
-      hemisphereLight,
-      keyLight,
-      fillLight,
-      rimLight,
     }
     runtime.raycaster.params.Points.threshold = 1
     applyViewportTheme(runtime, themeRef.current)
@@ -2644,7 +2610,7 @@ function requestViewportRender(runtime: Runtime) {
 
 function drawViewport(runtime: Runtime) {
   updateCameraClipping(runtime)
-  syncCameraLightRig(runtime)
+  runtime.lighting.syncCamera(runtime.camera)
   runtime.renderer.clear(true, true, true)
   runtime.renderer.render(runtime.scene, runtime.camera)
   renderSelectionOutline(runtime)
@@ -2960,17 +2926,7 @@ function applyViewportTheme(runtime: Runtime, theme: Theme) {
     runtime.scene.fog.density = palette.fogDensity
   }
 
-  runtime.ambientLight.color.set(palette.ambient)
-  runtime.ambientLight.intensity = palette.ambientIntensity
-  runtime.hemisphereLight.color.set(palette.hemisphereSky)
-  runtime.hemisphereLight.groundColor.set(palette.hemisphereGround)
-  runtime.hemisphereLight.intensity = palette.hemisphereIntensity
-  runtime.keyLight.color.set(palette.keyLight)
-  runtime.keyLight.intensity = palette.keyIntensity
-  runtime.fillLight.color.set(palette.fillLight)
-  runtime.fillLight.intensity = palette.fillIntensity
-  runtime.rimLight.color.set(palette.rimLight)
-  runtime.rimLight.intensity = palette.rimIntensity
+  runtime.lighting.applyPalette(palette)
   runtime.renderer.toneMappingExposure = palette.exposure
 
   const edgeMaterial = runtime.editBaseEdges?.material as LineMaterial | undefined
@@ -3689,12 +3645,6 @@ function getCurrentViewDirection(runtime: Runtime) {
   return currentDirection.lengthSq() > 0
     ? currentDirection.normalize()
     : new THREE.Vector3(0.45, -0.8, 0.42).normalize()
-}
-
-function syncCameraLightRig(runtime: Runtime) {
-  runtime.cameraLightRig.position.copy(runtime.camera.position)
-  runtime.cameraLightRig.quaternion.copy(runtime.camera.quaternion)
-  runtime.cameraLightRig.updateMatrixWorld(true)
 }
 
 function localCenterFromExtent(extent: ViewerFeature['extent'], center: Vec3) {
