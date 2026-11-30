@@ -65,6 +65,7 @@ State-enriched CityJSON files remain regular CityJSON data. CJLoupe stores its s
 
 ## Reusable modules
 
-CityJSON parsing, attribute colours and Three.js scene layers are available under
-`src/modules`. See [module usage and ownership](docs/modules.md) for entry points,
-examples and the boundary between shared rendering and CJLoupe editing.
+CJLoupe uses the `vimoc` package for CityJSON parsing, attribute colours and
+Three.js scene layers. [Vimoc repository](https://github.com/3DGI/vimoc)
+
+See [how CJLoupe integrates Vimoc](docs/modules.md).

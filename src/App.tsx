@@ -1,4 +1,4 @@
-import { polygonAt } from './modules/cityjson-core/buffers'
+import { polygonAt } from 'vimoc/cityjson-core/buffers'
 import type { CityViewportHandle } from '@/components/viewer/viewport-handle'
 import { useAttributeColors } from '@/features/colors/use-attribute-colors'
 import type { FeatureGeometryChange } from '@/features/editing/geometry-editor'
@@ -16,8 +16,8 @@ import { DesktopViewportStatusBar, DesktopViewportToolbar, EditSelectionOverlay,
 import type { DetailPaneMode, ErrorCodeFilterOption, FeatureListItem, HelpItem, InfoPanelSection, MobileInspectMode, MobilePanelView, Val3dityParameterForm } from '@/features/viewer/presentation'
 import { CAMERA_FOLLOW_QUERY_PARAM, DEFAULT_CAMERA_FOCAL_LENGTH, DEFAULT_VAL3DITY_PARAMETERS, EMPTY_ATTRIBUTES, EMPTY_CITY_OBJECTS, GITHUB_REPO_URL, VIEWER_APPEARANCE_MODES, buildCameraFollowerUrl, buildVal3dityValidationOptions, collectObjectAncestors, countDatasetObjects, countErrorsByObjectId, createCameraSyncChannelId, distanceBetweenPoints, formatObjectDisplayId, getAvailablePickingModes, getCameraFollowChannelFromUrl, getCurrentFaceIndexForSourceFace, getFaceVertexCycle, getPickingModeDescription, getThemeModeLabel, isEditableTarget, isValidVal3dityParameters, nextPickingMode, tryParseHttpUrl, waitForNextPaint } from '@/features/viewer/presentation'
 import { buildAttributeColorModel } from '@/lib/attribute-colors'
-import type { AttributeColorDomain, AttributeColorMapId } from '@/modules/colors/palettes'
-import { DEFAULT_ATTRIBUTE_COLOR_MAP_ID, DEFAULT_CATEGORICAL_COLOR_MAP_ID, getContinuousAttributeColorMapColors, getDefaultAttributeColorDomain, isAttributeColorMapId } from '@/modules/colors/palettes'
+import type { AttributeColorDomain, AttributeColorMapId } from 'vimoc/colors/palettes'
+import { DEFAULT_ATTRIBUTE_COLOR_MAP_ID, DEFAULT_CATEGORICAL_COLOR_MAP_ID, getContinuousAttributeColorMapColors, getDefaultAttributeColorDomain, isAttributeColorMapId } from 'vimoc/colors/palettes'
 import {
   Box,
   Check,

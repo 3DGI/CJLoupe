@@ -1,4 +1,4 @@
-import type { PolygonRings } from '../../modules/cityjson-core/types'
+import type { PolygonRings } from 'vimoc/cityjson-core/types'
 
 import faceSelectIconUrl from '@/assets/blender-icons/facesel.svg'
 import restrictSelectOffIconUrl from '@/assets/blender-icons/restrict_select_off.svg'

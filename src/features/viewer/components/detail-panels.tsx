@@ -1,5 +1,5 @@
-import type { AttributeColorCategory, AttributeColorDomain, AttributeColorMapId, AttributeColorModel, CategoricalAttributeColorModel, ColorMapGroup } from '@/modules/colors/palettes'
-import { ATTRIBUTE_COLOR_MISSING, CATEGORICAL_ATTRIBUTE_DISPLAY_LIMIT, CATEGORICAL_ATTRIBUTE_HIGH_CARDINALITY_LIMIT, CATEGORICAL_ATTRIBUTE_SINGLETON_RATIO, CATEGORICAL_COLORMAP_GROUPS, CONTINUOUS_COLORMAP_GROUPS, DEFAULT_ATTRIBUTE_COLOR_MAP_ID, QUALITATIVE_COLOR_MAPS, formatColorMapName, getColorMapPreviewBackground, getContinuousAttributeColorMapColors, normalizeHexColor, sampleColorMap } from '@/modules/colors/palettes'
+import type { AttributeColorCategory, AttributeColorDomain, AttributeColorMapId, AttributeColorModel, CategoricalAttributeColorModel, ColorMapGroup } from 'vimoc/colors/palettes'
+import { ATTRIBUTE_COLOR_MISSING, CATEGORICAL_ATTRIBUTE_DISPLAY_LIMIT, CATEGORICAL_ATTRIBUTE_HIGH_CARDINALITY_LIMIT, CATEGORICAL_ATTRIBUTE_SINGLETON_RATIO, CATEGORICAL_COLORMAP_GROUPS, CONTINUOUS_COLORMAP_GROUPS, DEFAULT_ATTRIBUTE_COLOR_MAP_ID, QUALITATIVE_COLOR_MAPS, formatColorMapName, getColorMapPreviewBackground, getContinuousAttributeColorMapColors, normalizeHexColor, sampleColorMap } from 'vimoc/colors/palettes'
 import {
   ArrowLeftRight,
   ChevronDown,

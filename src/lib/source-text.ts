@@ -1,4 +1,4 @@
-import type { ViewerDataset, ViewerDatasetSource, ViewerValidationSource } from '../modules/cityjson-core/types'
+import type { ViewerDataset, ViewerDatasetSource, ViewerValidationSource } from 'vimoc/cityjson-core/types'
 
 // App-owned provenance: source descriptors survive combining datasets and editing.
 // Weak keys release the text when the app releases the corresponding source.

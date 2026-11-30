@@ -1,6 +1,6 @@
 import { retainValidationText } from './source-text'
-import type { CityJsonHeader, CityJsonObject } from '../modules/cityjson-core/source-types'
-import type { Vec3, ViewerDataset, ViewerFeature, ViewerValidationError } from '../modules/cityjson-core/types'
+import type { CityJsonHeader, CityJsonObject } from 'vimoc/cityjson-core/source-types'
+import type { Vec3, ViewerDataset, ViewerFeature, ViewerValidationError } from 'vimoc/cityjson-core/types'
 
 export type Val3dityError = {
   code?: number

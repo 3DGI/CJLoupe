@@ -13,6 +13,7 @@
 - Remove experimental val3dity runner button
 - Add support for the val3dity CityJSON extension version 0.3.0
 - Store UI panel state in share links and shorten share URL's by using compression and omitting default values. 
+- Modularise core functionalities as modules into an external repository
 
 ## 0.9.0 - 2026-08-18
 

@@ -1,1 +1,1 @@
-export * from '../modules/cityjson-core/extents'
+export * from 'vimoc/cityjson-core/extents'

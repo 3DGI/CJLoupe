@@ -1,1 +1,1 @@
-export * from '../modules/colors/semantic-surface-colors'
+export * from 'vimoc/colors/semantic-surface-colors'

@@ -17,6 +17,14 @@ with tempfile.TemporaryDirectory(prefix='cjloupe-baseline-') as temp:
     folder = pathlib.Path(temp)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(folder, filter='data')
-    shutil.copytree(root / 'prototypes' / 'typed-buffers', folder / 'prototypes' / 'typed-buffers')
+    prototype = folder / 'prototypes' / 'typed-buffers'
+    shutil.copytree(root / 'prototypes' / 'typed-buffers', prototype)
+    entry = prototype / 'legacy-entry.ts'
+    entry.write_text(
+        "export { parseCityJson } from '../../src/lib/cityjson'\n"
+        "export { buildObjectGeometryBlueprint } from '../../src/modules/cj-three/geometry'\n"
+        "export * from './model'\n",
+        encoding='utf-8',
+    )
     (folder / 'node_modules').symlink_to(root / 'node_modules', target_is_directory=True)
-    subprocess.run([bun, 'build', str(folder / 'prototypes' / 'typed-buffers' / 'entry.ts'), '--target=node', '--outfile=' + str(pathlib.Path(output).resolve())], check=True)
+    subprocess.run([bun, 'build', str(entry), '--target=node', '--outfile=' + str(pathlib.Path(output).resolve())], check=True)

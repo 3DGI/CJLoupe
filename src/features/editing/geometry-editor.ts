@@ -1,5 +1,5 @@
-import { packVertices, vertexAt, polygonAt, buildPackedPolygons, uniqueIndices } from '../../modules/cityjson-core/buffers'
-import type { Vec3, ViewerDataset, ViewerFeature, ViewerObjectGeometry } from '../../modules/cityjson-core/types'
+import { packVertices, vertexAt, polygonAt, buildPackedPolygons, uniqueIndices } from 'vimoc/cityjson-core/buffers'
+import type { Vec3, ViewerDataset, ViewerFeature, ViewerObjectGeometry } from 'vimoc/cityjson-core/types'
 
 export type FeatureGeometryChange = { revision: number; featureId: string }
 

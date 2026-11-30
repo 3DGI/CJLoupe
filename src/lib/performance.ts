@@ -1,1 +1,1 @@
-export * from '../modules/cityjson-core/performance'
+export * from 'vimoc/cityjson-core/performance'

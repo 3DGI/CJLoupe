@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { unpackVertices } from '../../modules/cityjson-core/buffers'
-import { parseCityJson } from '../../modules/cityjson-core/parse'
-import type { ViewerDataset } from '../../modules/cityjson-core/types'
-import { createCityLayer } from '../../modules/cj-three/layer'
-import type { BatchedObjectRecord } from '../../modules/cj-three/types'
+import { unpackVertices } from 'vimoc/cityjson-core/buffers'
+import { parseCityJson } from 'vimoc/cityjson-core/parse'
+import type { ViewerDataset } from 'vimoc/cityjson-core/types'
+import { createCityLayer } from 'vimoc/cj-three/layer'
+import type { BatchedObjectRecord } from 'vimoc/cj-three/types'
 import { createGeometryEditor } from './geometry-editor'
 
 function markError(data: ViewerDataset) {

@@ -1,5 +1,5 @@
-export type { ViewerAppearanceMode, ViewerPickingMode } from '../modules/cj-three/types'
-import type { Vec3 } from '../modules/cityjson-core/types'
+export type { ViewerAppearanceMode, ViewerPickingMode } from 'vimoc/cj-three/types'
+import type { Vec3 } from 'vimoc/cityjson-core/types'
 
 export type ViewerFocusTarget =
   | {

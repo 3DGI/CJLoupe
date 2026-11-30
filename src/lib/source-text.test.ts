@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { parseCityJson, loadCityJsonFromFile, combineViewerDatasets, mergeValidationAnnotations } from './cityjson'
 import { getDatasetSourceText, getSourceText } from './source-text'
-import { parseCityJson as parseCore } from '../modules/cityjson-core/parse'
+import { parseCityJson as parseCore } from 'vimoc/cityjson-core/parse'
 
 const text = JSON.stringify({ type: 'CityJSON', vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], CityObjects: { a: { type: 'Building', geometry: [{ type: 'MultiSurface', boundaries: [[[0, 1, 2]]] }] } } })
 

@@ -1,4 +1,4 @@
-import { unpackVertices } from '../../modules/cityjson-core/buffers'
+import { unpackVertices } from 'vimoc/cityjson-core/buffers'
 import { getDatasetSourceText } from '../../lib/source-text'
 import { expect, test } from 'bun:test'
 import { parseCityJson } from '../../lib/cityjson'

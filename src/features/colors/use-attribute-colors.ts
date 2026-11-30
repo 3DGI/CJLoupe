@@ -1,7 +1,7 @@
-import { collectAttributeValues } from '@/modules/cityjson-core/attributes'
-import { analyzeAttributeValues, colorizeAttributeAnalysis } from '@/modules/colors/analysis'
-import type { AttributeColorDomain, AttributeColorMapId } from '@/modules/colors/palettes'
-import { ATTRIBUTE_COLOR_MISSING, DEFAULT_ATTRIBUTE_COLOR_MAP_ID, getContinuousAttributeColorMapColors } from '@/modules/colors/palettes'
+import { collectAttributeValues } from 'vimoc/cityjson-core/attributes'
+import { analyzeAttributeValues, colorizeAttributeAnalysis } from 'vimoc/colors/analysis'
+import type { AttributeColorDomain, AttributeColorMapId } from 'vimoc/colors/palettes'
+import { ATTRIBUTE_COLOR_MISSING, DEFAULT_ATTRIBUTE_COLOR_MAP_ID, getContinuousAttributeColorMapColors } from 'vimoc/colors/palettes'
 import { useMemo, useRef, useState } from 'react'
 
 import type {

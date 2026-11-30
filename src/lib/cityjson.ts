@@ -1,12 +1,12 @@
 import { retainDatasetText, readAppFileText } from './source-text'
-import * as io from '../modules/cityjson-core/io'
-import type { CityJsonParseOptions } from '../modules/cityjson-core/parse'
-import * as core from '../modules/cityjson-core/parse'
-import type { CityJsonHeader } from '../modules/cityjson-core/source-types'
+import * as io from 'vimoc/cityjson-core/io'
+import type { CityJsonParseOptions } from 'vimoc/cityjson-core/parse'
+import * as core from 'vimoc/cityjson-core/parse'
+import type { CityJsonHeader } from 'vimoc/cityjson-core/source-types'
 import { applyVal3dityExtensionValidation, createVal3dityExtensionSource, getDisplayCityObjectAttributes, hasVal3dityReport, parseValidationReport } from './cityjson-validation'
 import { CJLOUPE_VIEWER_STATE_PROPERTY, VIEWER_STATE_VERSION } from './viewer-state-schema'
 export function classifyJsonFile(file: File) { return io.classifyJsonFile(file, readAppFileText) }
-export { combineViewerDatasets } from '../modules/cityjson-core/parse'
+export { combineViewerDatasets } from 'vimoc/cityjson-core/parse'
 export * from './cityjson-validation'
 
 const appParsing: CityJsonParseOptions = {

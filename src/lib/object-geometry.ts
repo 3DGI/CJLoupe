@@ -1,1 +1,1 @@
-export * from '../modules/cityjson-core/geometry'
+export * from 'vimoc/cityjson-core/geometry'

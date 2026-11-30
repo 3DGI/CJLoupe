@@ -21,7 +21,8 @@
     "react-colorful": "^5.7.0",
     "react-dom": "^19.2.5",
     "tailwind-merge": "^3.5.0",
-    "three": "^0.181.2"
+    "three": "^0.181.2",
+    "vimoc": "git+https://github.com/3DGI/vimoc.git#c8e0991cf87be5d49dd1b19add2467fbda23a70d"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

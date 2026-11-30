@@ -1,4 +1,4 @@
-import { unpackVertices as readVertices, polygonAt } from '../../src/modules/cityjson-core/buffers'
+import { unpackVertices as readVertices, polygonAt } from 'vimoc/cityjson-core/buffers'
 import { expect, test } from 'bun:test'
 import { packGeometry, unpackGeometry, packVertices, unpackVertices, packDataset } from './model'
 import { parseCityJson } from '../../src/lib/cityjson'

@@ -1,7 +1,7 @@
-import { collectAttributeValues } from '../modules/cityjson-core/attributes'
-import type { ViewerDataset } from '../modules/cityjson-core/types'
-import { analyzeAttributeValues, colorizeAttributeAnalysis } from '../modules/colors/analysis'
-import type { AttributeColorMapId } from '../modules/colors/palettes'
+import { collectAttributeValues } from 'vimoc/cityjson-core/attributes'
+import type { ViewerDataset } from 'vimoc/cityjson-core/types'
+import { analyzeAttributeValues, colorizeAttributeAnalysis } from 'vimoc/colors/analysis'
+import type { AttributeColorMapId } from 'vimoc/colors/palettes'
 
 /** CJLoupe adapter used for one-off settings restoration and attribute selection. */
 export function buildAttributeColorModel(
