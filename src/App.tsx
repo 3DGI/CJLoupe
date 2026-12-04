@@ -1,4 +1,6 @@
+import { collectAttributeValues } from 'vimoc/cityjson-core/attributes'
 import { polygonAt } from 'vimoc/cityjson-core/buffers'
+import { analyzeAttributeValues } from 'vimoc/colors/analysis'
 import type { CityViewportHandle } from '@/components/viewer/viewport-handle'
 import { useAttributeColors } from '@/features/colors/use-attribute-colors'
 import type { FeatureGeometryChange } from '@/features/editing/geometry-editor'
@@ -14,10 +16,9 @@ import { ChangelogDialogContent, InfoDialogContent, Val3dityParametersDialog } f
 import { CopyIdButton, FeatureListPanel } from '@/features/viewer/components/feature-list'
 import { DesktopViewportStatusBar, DesktopViewportToolbar, EditSelectionOverlay, MobileViewportToolbar, VersionButton, ViewportGeometryModeBar, ViewportHelpPanel } from '@/features/viewer/components/toolbar'
 import type { DetailPaneMode, ErrorCodeFilterOption, FeatureListItem, HelpItem, InfoPanelSection, MobileInspectMode, MobilePanelView, Val3dityParameterForm } from '@/features/viewer/presentation'
-import { CAMERA_FOLLOW_QUERY_PARAM, DEFAULT_CAMERA_FOCAL_LENGTH, DEFAULT_VAL3DITY_PARAMETERS, EMPTY_ATTRIBUTES, EMPTY_CITY_OBJECTS, GITHUB_REPO_URL, VIEWER_APPEARANCE_MODES, buildCameraFollowerUrl, buildVal3dityValidationOptions, collectObjectAncestors, countDatasetObjects, countErrorsByObjectId, createCameraSyncChannelId, distanceBetweenPoints, formatObjectDisplayId, getAvailablePickingModes, getCameraFollowChannelFromUrl, getCurrentFaceIndexForSourceFace, getFaceVertexCycle, getPickingModeDescription, getThemeModeLabel, isEditableTarget, isValidVal3dityParameters, nextPickingMode, tryParseHttpUrl, waitForNextPaint } from '@/features/viewer/presentation'
-import { buildAttributeColorModel } from '@/lib/attribute-colors'
+import { CAMERA_FOLLOW_QUERY_PARAM, DEFAULT_CAMERA_FOCAL_LENGTH, DEFAULT_VAL3DITY_PARAMETERS, EMPTY_ATTRIBUTES, EMPTY_CITY_OBJECTS, GITHUB_REPO_URL, VIEWER_APPEARANCE_MODES, buildCameraFollowerUrl, buildVal3dityValidationOptions, collectObjectAncestors, countDatasetObjects, countErrorsByObjectId, createCameraSyncChannelId, distanceBetweenPoints, formatObjectDisplayId, getAvailablePickingModes, getCameraFollowChannelFromUrl, getCurrentFaceIndexForSourceFace, getFaceVertexCycle, getPickingModeDescription, getThemeModeLabel, isEditableTarget, nextPickingMode, tryParseHttpUrl, waitForNextPaint } from '@/features/viewer/presentation'
 import type { AttributeColorDomain, AttributeColorMapId } from 'vimoc/colors/palettes'
-import { DEFAULT_ATTRIBUTE_COLOR_MAP_ID, DEFAULT_CATEGORICAL_COLOR_MAP_ID, getContinuousAttributeColorMapColors, getDefaultAttributeColorDomain, isAttributeColorMapId } from 'vimoc/colors/palettes'
+import { DEFAULT_ATTRIBUTE_COLOR_MAP_ID, DEFAULT_CATEGORICAL_COLOR_MAP_ID, getDefaultAttributeColorDomain, isAttributeColorMapId } from 'vimoc/colors/palettes'
 import {
   Box,
   Check,
@@ -126,7 +127,7 @@ const CityViewport = lazy(() =>
 
 function App() {
   const [isMobileLayout, setIsMobileLayout] = useState(() => window.matchMedia('(max-width: 900px)').matches)
-  const { selectedFeatureId, activeObjectId, geometryDisplayMode, activeGeometryIndex, selectedFaceIndex, selectedFaceRingIndex, selectedVertexIndex, selectedFaceVertexEntryIndex, selectedSemanticSurface, setSelectedFeatureId, setActiveObjectId, setGeometryDisplayMode, setActiveGeometryIndex, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedVertexIndex, setSelectedFaceVertexEntryIndex, setSelectedSemanticSurface, patchSelection, resetSelection } = useViewerSelection()
+  const { selectedFeatureId, activeObjectId, geometryDisplayMode, activeGeometryIndex, selectedFaceIndex, selectedFaceRingIndex, selectedVertexIndex, selectedFaceVertexEntryIndex, selectedSemanticSurface, patchSelection, updateSelection, resetSelection } = useViewerSelection()
   const viewportRef = useRef<CityViewportHandle>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const annotationInputRef = useRef<HTMLInputElement>(null)
@@ -214,6 +215,7 @@ function App() {
   }, [dataset])
 
   const selectedFeature = selectedFeatureId ? featureMap.get(selectedFeatureId) ?? null : null
+  const datasetObjectCount = useMemo(() => (dataset ? countDatasetObjects(dataset) : 0), [dataset])
   const availableLods = useMemo(() => collectAvailableLods(dataset), [dataset])
   const selectedFeatureObjects = selectedFeature?.objects ?? EMPTY_CITY_OBJECTS
   const activeObject =
@@ -221,10 +223,13 @@ function App() {
     selectedFeatureObjects[0] ??
     null
   const activeObjectAttributes = activeObject?.attributes ?? EMPTY_ATTRIBUTES
-  const parentAttributeObjects = useMemo(
-    () => collectObjectAncestors(activeObject, selectedFeatureObjects)
-      .filter((object) => Object.keys(object.attributes).length > 0),
+  const activeObjectAncestors = useMemo(
+    () => collectObjectAncestors(activeObject, selectedFeatureObjects),
     [activeObject, selectedFeatureObjects],
+  )
+  const parentAttributeObjects = useMemo(
+    () => activeObjectAncestors.filter((object) => Object.keys(object.attributes).length > 0),
+    [activeObjectAncestors],
   )
   const detailTitleLabel = activeObject ? formatObjectDisplayId(activeObject.id) : selectedFeature?.label ?? 'No item selected'
   const resolvedActiveGeometryIndex = activeObject
@@ -271,7 +276,6 @@ function App() {
       : activeFaceRingIndex === 0
         ? 'Outer ring'
         : `Hole ${activeFaceRingIndex}/${selectedFaceHoleCount}`
-  const effectivePickingMode = pickingMode
   const visibleDetailErrors = useMemo(() => {
     if (!selectedFeature) {
       return []
@@ -304,7 +308,7 @@ function App() {
     }
 
     if (attributeColorInheritsParent) {
-      for (const ancestor of collectObjectAncestors(activeObject, selectedFeatureObjects)) {
+      for (const ancestor of activeObjectAncestors) {
         for (const key of Object.keys(ancestor.attributes)) {
           if (!optionMap.has(key) && !pinnedSet.has(key)) {
             optionMap.set(key, { key, isInherited: true })
@@ -317,13 +321,13 @@ function App() {
       Number(left.isInherited) - Number(right.isInherited) ||
       left.key.localeCompare(right.key, undefined, { numeric: true, sensitivity: 'base' }),
     )
-  }, [activeObject, attributeColorInheritsParent, pinnedAttributeKeys, selectedFeatureObjects])
+  }, [activeObject, activeObjectAncestors, attributeColorInheritsParent, pinnedAttributeKeys])
   const pinnedAttributes = useMemo(() => {
-    const activeObjectAncestors = pinnedAttributeKeys.length > 0 && attributeColorInheritsParent
-      ? collectObjectAncestors(activeObject, selectedFeatureObjects)
+    const ancestors = pinnedAttributeKeys.length > 0 && attributeColorInheritsParent
+      ? activeObjectAncestors
       : EMPTY_CITY_OBJECTS
     const inheritedAttributes = new Map<string, unknown>()
-    for (const ancestor of activeObjectAncestors) {
+    for (const ancestor of ancestors) {
       for (const [key, value] of Object.entries(ancestor.attributes)) {
         if (!inheritedAttributes.has(key)) {
           inheritedAttributes.set(key, value)
@@ -342,7 +346,7 @@ function App() {
 
       return { key, hasValue: false, value: undefined, isInherited: false }
     })
-  }, [activeObject, activeObjectAttributes, attributeColorInheritsParent, pinnedAttributeKeys, selectedFeatureObjects])
+  }, [activeObjectAncestors, activeObjectAttributes, attributeColorInheritsParent, pinnedAttributeKeys])
   const pinnedAttributeCount = pinnedAttributeKeys.length
   const showSemanticSurfaces = appearanceMode === 'semantic'
   const availableDetailTabs = [
@@ -356,14 +360,6 @@ function App() {
     editMode && activeObjectGeometry && selectedFaceIndex != null
       ? activeObjectGeometry.semanticSurfaces[selectedFaceIndex] ?? null
       : null
-  const activeSemanticSurface = selectedSemanticSurface?.surface
-    ? {
-        objectId: selectedSemanticSurface.objectId,
-        geometryIndex: selectedSemanticSurface.geometryIndex,
-        faceIndex: selectedSemanticSurface.faceIndex,
-        surface: selectedSemanticSurface.surface,
-      }
-    : null
 
   const featureListItems = useMemo<FeatureListItem[]>(() => {
     if (!dataset) {
@@ -491,7 +487,7 @@ function App() {
     setPreviousAppearanceMode(appearanceMode)
     if (!showSemanticSurfaces) {
       setMobileInspectMode('object')
-      setSelectedSemanticSurface(null)
+      patchSelection({ selectedSemanticSurface: null })
     }
   }
   if (appearanceMode === 'colormap' && !availableAttributeColorViewportState) setAppearanceMode('regular')
@@ -542,105 +538,73 @@ function App() {
 
   useEffect(() => {
     if (geometryDisplayMode.kind === 'lod' && !availableLods.includes(geometryDisplayMode.lod)) {
-      setGeometryDisplayMode({ kind: 'best' })
+      patchSelection({ geometryDisplayMode: { kind: 'best' } })
     }
-  }, [availableLods, geometryDisplayMode, setGeometryDisplayMode])
+  }, [availableLods, geometryDisplayMode, patchSelection])
 
   useEffect(() => {
     if (!activeObject) {
       if (activeGeometryIndex != null) {
-        setActiveGeometryIndex(null)
+        patchSelection({ activeGeometryIndex: null })
       }
       return
     }
 
     const normalizedGeometryIndex = normalizeObjectGeometryIndex(activeObject, activeGeometryIndex)
     if (normalizedGeometryIndex !== activeGeometryIndex) {
-      setActiveGeometryIndex(normalizedGeometryIndex)
+      patchSelection({ activeGeometryIndex: normalizedGeometryIndex })
     }
-  }, [activeGeometryIndex, activeObject, setActiveGeometryIndex])
+  }, [activeGeometryIndex, activeObject, patchSelection])
 
   useEffect(() => {
     if (!activeObjectGeometry) {
-      setSelectedFaceIndex(null)
-      setSelectedFaceRingIndex(0)
-      setSelectedVertexIndex(null)
-      setSelectedFaceVertexEntryIndex(null)
-      setSelectedSemanticSurface(null)
+      patchSelection({
+        selectedFaceIndex: null,
+        selectedFaceRingIndex: 0,
+        selectedVertexIndex: null,
+        selectedFaceVertexEntryIndex: null,
+        selectedSemanticSurface: null,
+      })
       return
     }
 
     const activeVertexIndices = new Set(activeObjectGeometry.vertexIndices)
     if (selectedFaceIndex != null && !polygonAt(activeObjectGeometry.polygons, selectedFaceIndex)) {
-      setSelectedFaceIndex(null)
-      setSelectedFaceRingIndex(0)
-      setSelectedVertexIndex(null)
-      setSelectedFaceVertexEntryIndex(null)
+      patchSelection({
+        selectedFaceIndex: null,
+        selectedFaceRingIndex: 0,
+        selectedVertexIndex: null,
+        selectedFaceVertexEntryIndex: null,
+      })
     } else if (selectedVertexIndex != null && !activeVertexIndices.has(selectedVertexIndex)) {
-      setSelectedVertexIndex(null)
-      setSelectedFaceVertexEntryIndex(null)
+      patchSelection({
+        selectedVertexIndex: null,
+        selectedFaceVertexEntryIndex: null,
+      })
     }
 
-    setSelectedSemanticSurface((current) => {
+    updateSelection((state) => {
+      const current = state.selectedSemanticSurface
       if (!current) {
-        return current
+        return state
       }
 
       if (
+        editMode ||
         current.featureId !== selectedFeatureId ||
         current.objectId !== activeObjectId ||
         current.geometryIndex !== activeObjectGeometry.index
       ) {
-        return null
+        return { ...state, selectedSemanticSurface: null }
       }
 
       const surface = activeObjectGeometry.semanticSurfaces[current.faceIndex] ?? null
-      if (!surface) {
-        return null
-      }
-
       return {
-        ...current,
-        surface,
+        ...state,
+        selectedSemanticSurface: surface ? { ...current, surface } : null,
       }
     })
-  }, [activeObjectGeometry, activeObjectId, selectedFaceIndex, selectedFeatureId, selectedVertexIndex, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedSemanticSurface, setSelectedVertexIndex])
-
-  useEffect(() => {
-    if (editMode || !dataset) {
-      setSelectedSemanticSurface(null)
-      return
-    }
-
-    setSelectedSemanticSurface((current) => {
-      if (!current) {
-        return current
-      }
-
-      if (current.featureId !== selectedFeatureId || current.objectId !== activeObjectId) {
-        return null
-      }
-
-      const feature = dataset.features.find((candidate) => candidate.id === current.featureId)
-      const object = feature?.objects.find((candidate) => candidate.id === current.objectId)
-      const geometry = getObjectGeometryByIndex(object, current.geometryIndex)
-      const surface = geometry?.semanticSurfaces[current.faceIndex] ?? null
-      if (!surface) {
-        return null
-      }
-
-      return {
-        ...current,
-        surface,
-      }
-    })
-  }, [activeObjectId, dataset, editMode, selectedFeatureId, setSelectedSemanticSurface])
-
-  const waitForViewportDataset = useCallback((nextDataset: ViewerDataset) => {
-    pendingViewportDatasetRef.current = nextDataset
-  }, [])
-
-
+  }, [activeObjectGeometry, activeObjectId, editMode, patchSelection, selectedFaceIndex, selectedFeatureId, selectedVertexIndex, updateSelection])
 
   const handleViewportDataRendered = useCallback((renderedDataset: ViewerDataset) => {
     if (pendingViewportDatasetRef.current !== renderedDataset) {
@@ -659,10 +623,6 @@ function App() {
     setIsLoading(false)
   }, [])
 
-  async function openCityJsonFiles(files: File[], append = false) {
-    if (files.length) await loadScene({ sources: files.map(file => ({ kind: 'file', file })), append })
-  }
-
   const applyLoadedAnnotations = useCallback((
     expectedDataset: ViewerDataset,
     report: LoadedValidationReport,
@@ -673,11 +633,11 @@ function App() {
     assertValidationAnnotationsMatchDataset(current, report.annotations)
     const nextDataset = mergeValidationAnnotations(current, report.annotations, { ...source, sourceText: report.sourceText })
     datasetRef.current = nextDataset
-    waitForViewportDataset(nextDataset)
+    pendingViewportDatasetRef.current = nextDataset
     setShowOnlyInvalidFeatures(false)
     setSelectedErrorCodes(null)
     setDataset(nextDataset)
-  }, [waitForViewportDataset])
+  }, [])
 
   async function openAnnotations(source: DatasetInput) {
     const current = datasetRef.current
@@ -688,7 +648,6 @@ function App() {
       fallback: 'Failed to load annotation report.',
     })
   }
-  async function openAnnotationFile(file: File) { await openAnnotations({ kind: 'file', file }) }
   async function openAnnotationFromUrl(url: string) {
     if (!url.trim()) return
     setAnnotationUrlInput('')
@@ -702,7 +661,6 @@ function App() {
       message: 'Validating…',
       fallback: 'Failed to run val3dity validation.',
       load: async signal => {
-        if (!isValidVal3dityParameters(val3dityParameters)) throw new Error('Fix the val3dity parameters before running validation.')
         await waitForNextPaint()
         signal.throwIfAborted()
         return validateDatasetWithVal3dity(current, buildVal3dityValidationOptions(val3dityParameters))
@@ -714,7 +672,7 @@ function App() {
   function handleFileSelection(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
     if (files.length > 0) {
-      void openCityJsonFiles(files, appendNextCityJsonFileSelectionRef.current)
+      void loadScene({ sources: files.map(file => ({ kind: 'file', file })), append: appendNextCityJsonFileSelectionRef.current })
     }
     appendNextCityJsonFileSelectionRef.current = false
     event.target.value = ''
@@ -722,7 +680,7 @@ function App() {
 
   function handleAnnotationSelection(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
-    if (file) void openAnnotationFile(file)
+    if (file) void openAnnotations({ kind: 'file', file })
     event.target.value = ''
   }
 
@@ -864,20 +822,9 @@ function App() {
     const restoredColorMapId = attributeSettings && isAttributeColorMapId(attributeSettings.colorMapId)
       ? attributeSettings.colorMapId
       : DEFAULT_ATTRIBUTE_COLOR_MAP_ID
-    const restoredColorMapColors = getContinuousAttributeColorMapColors(restoredColorMapId)
-    const restoredAttributeModel = buildAttributeColorModel(
-      nextDataset,
-      restoredAttributeKey,
-      attributeSettings?.inheritsParent ?? true,
-      restoredColorMapId,
-      attributeSettings?.reversed ? [...restoredColorMapColors].reverse() : restoredColorMapColors,
-      attributeSettings?.categoricalSeed ?? 0,
-      attributeSettings?.customColors ?? {},
-    )
-    const restoredAttributeDomain = restoredAttributeKey && attributeSettings?.domain &&
-      restoredAttributeModel?.kind === 'continuous'
-        ? { key: restoredAttributeKey, ...attributeSettings.domain }
-        : null
+    const restoredAttributeDomain = restoredAttributeKey && attributeSettings?.domain
+      ? { key: restoredAttributeKey, ...attributeSettings.domain }
+      : null
     const restoredAppearanceMode = state.appearance.mode === 'colormap' && !restoredAttributeKey
       ? 'regular'
       : state.appearance.mode
@@ -893,16 +840,18 @@ function App() {
       ? state.interaction.pickingMode
       : restoredEditMode ? 'face' : 'object'
 
-    setGeometryDisplayMode(restoredGeometryDisplayMode)
+    patchSelection({
+      geometryDisplayMode: restoredGeometryDisplayMode,
+      selectedFeatureId: restoredFeature?.id ?? null,
+      activeObjectId: restoredObject?.id ?? null,
+      activeGeometryIndex: restoredGeometryIndex,
+      selectedFaceIndex: restoredFaceIndex,
+      selectedFaceRingIndex: restoredFaceRingIndex,
+      selectedVertexIndex: restoredVertexIndex,
+      selectedFaceVertexEntryIndex: restoredFaceVertexEntryIndex,
+      selectedSemanticSurface: restoredSemanticSurface,
+    })
     setIsPaneCollapsed(state.panels?.leftPanelCollapsed ?? false)
-    setSelectedFeatureId(restoredFeature?.id ?? null)
-    setActiveObjectId(restoredObject?.id ?? null)
-    setActiveGeometryIndex(restoredGeometryIndex)
-    setSelectedFaceIndex(restoredFaceIndex)
-    setSelectedFaceRingIndex(restoredFaceRingIndex)
-    setSelectedVertexIndex(restoredVertexIndex)
-    setSelectedFaceVertexEntryIndex(restoredFaceVertexEntryIndex)
-    setSelectedSemanticSurface(restoredSemanticSurface)
     setEditMode(restoredEditMode)
     setIsolateSelectedFeature(state.interaction.isolateSelectedFeature && Boolean(restoredFeature))
     setPickingMode(restoredPickingMode)
@@ -950,7 +899,7 @@ function App() {
         : state.camera.focalLength ?? DEFAULT_CAMERA_FOCAL_LENGTH,
     )
     pendingCameraPoseRef.current = state.camera
-  }, [attributeColorDomainsByKeyRef, attributeColorMapIdsByKeyRef, attributeColorMapReversedByKeyRef, attributeColorSeedsByKeyRef, setActiveGeometryIndex, setActiveObjectId, setAttributeCategoricalColorSeed, setAttributeColorDomain, setAttributeColorInheritsParent, setAttributeColorKey, setAttributeColorMapId, setAttributeColorMapReversed, setCustomCategoricalColorMaps, setGeometryDisplayMode, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedFeatureId, setSelectedSemanticSurface, setSelectedVertexIndex])
+  }, [attributeColorDomainsByKeyRef, attributeColorMapIdsByKeyRef, attributeColorMapReversedByKeyRef, attributeColorSeedsByKeyRef, patchSelection, setAttributeCategoricalColorSeed, setAttributeColorDomain, setAttributeColorInheritsParent, setAttributeColorKey, setAttributeColorMapId, setAttributeColorMapReversed, setCustomCategoricalColorMaps])
 
   const applyDataset = useCallback((
     nextDataset: ViewerDataset,
@@ -970,7 +919,7 @@ function App() {
     setHasCameraPose(false)
     geometryEditor.reset()
     setGeometryChange(null)
-    waitForViewportDataset(nextDataset)
+    pendingViewportDatasetRef.current = nextDataset
     resetViewerState()
     setDataset(nextDataset)
 
@@ -980,7 +929,7 @@ function App() {
     if (viewerStateResolution.warning) {
       setError(viewerStateResolution.warning)
     }
-  }, [geometryEditor, resetViewerState, restoreViewerState, waitForViewportDataset])
+  }, [geometryEditor, resetViewerState, restoreViewerState])
 
   const loadScene = useCallback(async (request: SceneLoadRequest) => {
     if (!request.sources.length) return
@@ -1136,21 +1085,13 @@ function App() {
     }
     const categoricalSeed = attributeColorSeedsByKeyRef.current.get(key) ?? 0
     const cachedColorMapId = attributeColorMapIdsByKeyRef.current.get(key)
-    const colorMapId = cachedColorMapId ?? DEFAULT_ATTRIBUTE_COLOR_MAP_ID
-    const colorMapColors = getContinuousAttributeColorMapColors(colorMapId)
-    const model = buildAttributeColorModel(
-      dataset,
-      key,
-      attributeColorInheritsParent,
-      colorMapId,
-      colorMapColors,
-      categoricalSeed,
-      customCategoricalColorMaps[key] ?? EMPTY_ATTRIBUTES,
-    )
+    const analysis = dataset
+      ? analyzeAttributeValues(key, collectAttributeValues(dataset, key, attributeColorInheritsParent))
+      : null
     const resolvedColorMapId = cachedColorMapId
-      ?? (model?.kind === 'categorical' ? DEFAULT_CATEGORICAL_COLOR_MAP_ID : DEFAULT_ATTRIBUTE_COLOR_MAP_ID)
-    const resolvedDomain = model?.kind === 'continuous'
-      ? attributeColorDomainsByKeyRef.current.get(key) ?? getDefaultAttributeColorDomain(model)
+      ?? (analysis?.kind === 'categorical' ? DEFAULT_CATEGORICAL_COLOR_MAP_ID : DEFAULT_ATTRIBUTE_COLOR_MAP_ID)
+    const resolvedDomain = analysis?.kind === 'continuous'
+      ? attributeColorDomainsByKeyRef.current.get(key) ?? { key, min: analysis.dataMin, max: analysis.dataMax }
       : null
 
     attributeColorMapIdsByKeyRef.current.set(key, resolvedColorMapId)
@@ -1160,7 +1101,7 @@ function App() {
     setAttributeColorMapReversed(attributeColorMapReversedByKeyRef.current.get(key) ?? false)
     setAttributeCategoricalColorSeed(categoricalSeed)
     setAppearanceMode('colormap')
-  }, [attributeColorKey, attributeColorSeedsByKeyRef, attributeColorMapIdsByKeyRef, dataset, attributeColorInheritsParent, customCategoricalColorMaps, attributeColorDomainsByKeyRef, setAttributeColorKey, setAttributeColorDomain, setAttributeColorMapId, setAttributeColorMapReversed, attributeColorMapReversedByKeyRef, setAttributeCategoricalColorSeed, attributeColorMapId, attributeColorMapReversed, attributeCategoricalColorSeed, activeAttributeColorDomain])
+  }, [attributeColorKey, attributeColorSeedsByKeyRef, attributeColorMapIdsByKeyRef, dataset, attributeColorInheritsParent, attributeColorDomainsByKeyRef, setAttributeColorKey, setAttributeColorDomain, setAttributeColorMapId, setAttributeColorMapReversed, attributeColorMapReversedByKeyRef, setAttributeCategoricalColorSeed, attributeColorMapId, attributeColorMapReversed, attributeCategoricalColorSeed, activeAttributeColorDomain])
 
   const handleClearAttributeColor = useCallback(() => {
     setAttributeColorKey(null)
@@ -1245,19 +1186,21 @@ function App() {
     surface: ViewerSemanticSurface | null
   } | null) => {
     if (!surface) {
-      setSelectedSemanticSurface(null)
+      patchSelection({ selectedSemanticSurface: null })
       return
     }
 
-    setSelectedFeatureId(surface.featureId)
-    setActiveObjectId(surface.objectId)
-    setActiveGeometryIndex(surface.geometryIndex)
-    setSelectedFaceIndex(surface.faceIndex)
-    setSelectedFaceRingIndex(0)
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-    setSelectedSemanticSurface(surface.surface ? surface : null)
-  }, [setActiveGeometryIndex, setActiveObjectId, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedFeatureId, setSelectedSemanticSurface, setSelectedVertexIndex])
+    patchSelection({
+      selectedFeatureId: surface.featureId,
+      activeObjectId: surface.objectId,
+      activeGeometryIndex: surface.geometryIndex,
+      selectedFaceIndex: surface.faceIndex,
+      selectedFaceRingIndex: 0,
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+      selectedSemanticSurface: surface.surface ? { ...surface, surface: surface.surface } : null,
+    })
+  }, [patchSelection])
 
   const centerFeatureById = useCallback((featureId: string) => {
     const feature = featureMap.get(featureId)
@@ -1275,15 +1218,6 @@ function App() {
   const handleSetViewportCenter = useCallback((center: Vec3) => {
     setFocusTarget({ kind: 'location', location: center })
     setFocusRevision((current) => current + 1)
-  }, [])
-
-  const handleViewportCenterChange = useCallback((center: Vec3 | null) => {
-    if (!center) {
-      setViewportCenter(null)
-      return
-    }
-
-    setViewportCenter(center)
   }, [])
 
   const centerCurrentSelection = useCallback(() => {
@@ -1343,30 +1277,25 @@ function App() {
       setAppearanceMode('regular')
     }
 
-    setActiveObjectId(inferredObjectId)
-    const normalizedErrorGeometryIndex = inferredObjectId
-      ? normalizeObjectGeometryIndex(
-          selectedFeature.objects.find((object) => object.id === inferredObjectId) ?? null,
-          error.geometryIndex,
-        )
-      : null
     const errorObject = selectedFeature.objects.find((object) => object.id === inferredObjectId) ?? null
+    const normalizedErrorGeometryIndex = inferredObjectId
+      ? normalizeObjectGeometryIndex(errorObject, error.geometryIndex)
+      : null
     const errorGeometry = getObjectGeometryByIndex(errorObject, normalizedErrorGeometryIndex)
     const currentErrorFaceIndex =
       error.faceIndex != null && errorGeometry
         ? getCurrentFaceIndexForSourceFace(errorGeometry, error.faceIndex)
         : null
 
-    setSelectedFaceIndex(currentErrorFaceIndex)
-    setSelectedFaceRingIndex(0)
-    setActiveGeometryIndex(
-      inferredObjectId
-        ? normalizedErrorGeometryIndex
-        : null,
-    )
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-    setSelectedSemanticSurface(null)
+    patchSelection({
+      activeObjectId: inferredObjectId,
+      activeGeometryIndex: inferredObjectId ? normalizedErrorGeometryIndex : null,
+      selectedFaceIndex: currentErrorFaceIndex,
+      selectedFaceRingIndex: 0,
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+      selectedSemanticSurface: null,
+    })
     setFocusTarget({
       kind: 'error',
       featureId: selectedFeature.id,
@@ -1380,14 +1309,16 @@ function App() {
   }
 
   const handleSelectGeometryDisplayMode = useCallback((mode: ViewerGeometryDisplayMode) => {
-    setGeometryDisplayMode(mode)
-    setActiveGeometryIndex(null)
-    setSelectedFaceIndex(null)
-    setSelectedFaceRingIndex(0)
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-    setSelectedSemanticSurface(null)
-  }, [setActiveGeometryIndex, setGeometryDisplayMode, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedSemanticSurface, setSelectedVertexIndex])
+    patchSelection({
+      geometryDisplayMode: mode,
+      activeGeometryIndex: null,
+      selectedFaceIndex: null,
+      selectedFaceRingIndex: 0,
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+      selectedSemanticSurface: null,
+    })
+  }, [patchSelection])
 
   const cycleGeometryDisplayMode = useCallback(() => {
     const modes: ViewerGeometryDisplayMode[] = [
@@ -1499,10 +1430,6 @@ function App() {
     setSearchQuery(event.target.value)
   }, [])
 
-  const handleShowOnlyInvalidFeaturesChange = useCallback((checked: boolean) => {
-    setShowOnlyInvalidFeatures(checked)
-  }, [])
-
   const handleToggleErrorCodeFilter = useCallback((code: number) => {
     setSelectedErrorCodes((current) => {
       const availableCodes = availableErrorCodeFilters.map((option) => option.code)
@@ -1532,32 +1459,11 @@ function App() {
     objectId: string,
   ) => {
     const feature = featureMap.get(featureId)
-    const object = feature?.objects.find((candidate) => candidate.id === objectId)
-    if (!feature || !object) {
+    if (!feature?.objects.some((candidate) => candidate.id === objectId)) {
       return
     }
 
-    startTransition(() => {
-      const shouldExitEditMode =
-        editMode &&
-        isolateSelectedFeature &&
-        featureId !== selectedFeatureId
-
-      if (shouldExitEditMode) {
-        setEditMode(false)
-        setIsolateSelectedFeature(false)
-        setShowVertexGizmo(false)
-      }
-
-      setSelectedFeatureId(featureId)
-      setActiveObjectId(objectId)
-      setActiveGeometryIndex(null)
-      setSelectedFaceIndex(null)
-      setSelectedFaceRingIndex(0)
-      setSelectedVertexIndex(null)
-      setSelectedFaceVertexEntryIndex(null)
-    })
-
+    handleSelectFeature(featureId, objectId)
     setFocusTarget({
       kind: 'error',
       featureId,
@@ -1567,7 +1473,7 @@ function App() {
       location: null,
     })
     setFocusRevision((current) => current + 1)
-  }, [editMode, featureMap, isolateSelectedFeature, selectedFeatureId, setActiveGeometryIndex, setActiveObjectId, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedFeatureId, setSelectedVertexIndex])
+  }, [featureMap, handleSelectFeature])
 
   const handleViewportSelectFeature = useCallback((
     featureId: string,
@@ -1578,35 +1484,37 @@ function App() {
   }, [handleSelectFeature])
 
   const handleSelectFace = useCallback((faceIndex: number | null) => {
-    setSelectedFaceIndex(faceIndex)
-    setSelectedFaceRingIndex(0)
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-  }, [setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedVertexIndex])
+    patchSelection({
+      selectedFaceIndex: faceIndex,
+      selectedFaceRingIndex: 0,
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+    })
+  }, [patchSelection])
 
   const selectFaceVertex = useCallback((vertexIndex: number | null, options?: {
     ringIndex?: number
     entryIndex?: number | null
   }) => {
-    setSelectedVertexIndex(vertexIndex)
+    let nextRingIndex: number | undefined
     let nextEntryIndex = options?.entryIndex ?? null
 
     if (selectedFace && vertexIndex != null) {
       const ringIndex = options?.ringIndex ?? selectedFace.findIndex((ring) => ring.includes(vertexIndex))
       if (ringIndex >= 0) {
-        setSelectedFaceRingIndex(ringIndex)
+        nextRingIndex = ringIndex
         if (nextEntryIndex == null) {
           const ringEntryIndex = selectedFace[ringIndex]?.indexOf(vertexIndex) ?? -1
           nextEntryIndex = ringEntryIndex >= 0 ? ringEntryIndex : null
         }
       }
     }
-    setSelectedFaceVertexEntryIndex(nextEntryIndex)
-  }, [selectedFace, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedVertexIndex])
-
-  const handleSelectVertex = useCallback((vertexIndex: number | null) => {
-    selectFaceVertex(vertexIndex)
-  }, [selectFaceVertex])
+    patchSelection({
+      selectedVertexIndex: vertexIndex,
+      selectedFaceVertexEntryIndex: nextEntryIndex,
+      ...(nextRingIndex !== undefined ? { selectedFaceRingIndex: nextRingIndex } : {}),
+    })
+  }, [patchSelection, selectedFace])
 
   const cycleSelectedFaceVertex = useCallback((direction: -1 | 1) => {
     if (selectedFaceVertexIndices.length === 0) {
@@ -1643,10 +1551,13 @@ function App() {
       return
     }
 
-    setSelectedFaceRingIndex((current) => (current + direction + selectedFaceRingCount) % selectedFaceRingCount)
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-  }, [selectedFaceRingCount, setSelectedFaceRingIndex, setSelectedFaceVertexEntryIndex, setSelectedVertexIndex])
+    updateSelection((state) => ({
+      ...state,
+      selectedFaceRingIndex: (state.selectedFaceRingIndex + direction + selectedFaceRingCount) % selectedFaceRingCount,
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+    }))
+  }, [selectedFaceRingCount, updateSelection])
 
   const applyFeatureVertices = useCallback((featureId: string, vertices: Vec3[]) => {
     const current = datasetRef.current
@@ -1659,12 +1570,14 @@ function App() {
     const change = geometryEditor.deleteFace(current, selectedFeatureId, activeObjectId, resolvedActiveGeometryIndex, selectedFaceIndex)
     if (!change) return
     setGeometryChange(change)
-    setSelectedFaceIndex(null)
-    setSelectedFaceRingIndex(0)
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-    setSelectedSemanticSurface(null)
-  }, [selectedFeatureId, activeObjectId, resolvedActiveGeometryIndex, selectedFaceIndex, geometryEditor, setSelectedFaceIndex, setSelectedFaceRingIndex, setSelectedVertexIndex, setSelectedFaceVertexEntryIndex, setSelectedSemanticSurface])
+    patchSelection({
+      selectedFaceIndex: null,
+      selectedFaceRingIndex: 0,
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+      selectedSemanticSurface: null,
+    })
+  }, [selectedFeatureId, activeObjectId, resolvedActiveGeometryIndex, selectedFaceIndex, geometryEditor, patchSelection])
 
   const restoreSelectedFeatureGeometry = useCallback(() => {
     const current = datasetRef.current
@@ -1672,10 +1585,12 @@ function App() {
     const change = geometryEditor.restoreFeature(current, selectedFeatureId)
     if (!change) return
     setGeometryChange(change)
-    setSelectedVertexIndex(null)
-    setSelectedFaceVertexEntryIndex(null)
-    setSelectedSemanticSurface(null)
-  }, [geometryEditor, selectedFeatureId, setSelectedFaceVertexEntryIndex, setSelectedSemanticSurface, setSelectedVertexIndex])
+    patchSelection({
+      selectedVertexIndex: null,
+      selectedFaceVertexEntryIndex: null,
+      selectedSemanticSurface: null,
+    })
+  }, [geometryEditor, patchSelection, selectedFeatureId])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1956,7 +1871,7 @@ function App() {
   const infoPanelPositionClass = isMobileLayout ? 'bottom-20 left-3 right-3 top-4' : 'bottom-12 left-4 right-4 top-4 max-w-[30rem]'
   const showInfoPanelPinnedSection = isPinnedAttributesOpen && !isMobileLayout
   const showInfoPanelAttributeSection = isPinnedAttributesOpen && Boolean(attributeColorKey) && !isMobileLayout
-  const showSemanticPanel = Boolean(!editMode && activeSemanticSurface)
+  const showSemanticPanel = Boolean(!editMode && selectedSemanticSurface)
   const showInfoPanel = isPinnedAttributesOpen && !isMobileLayout
   const showInfoPanelStack = showInfoPanel || showSemanticPanel
   const mobileViewportHeightClass = isPaneCollapsed
@@ -1964,11 +1879,6 @@ function App() {
     : detailPaneMode === 'fullscreen'
       ? 'h-0'
       : 'h-[calc(100dvh_-_min(76dvh,42rem))]'
-  const mobileViewportToolbarPositionClass = 'bottom-3 right-3'
-  const viewportStatusBarPositionClass = 'bottom-0 left-0 right-0'
-  const viewportGeometryBarPositionClass = isMobileLayout
-    ? 'bottom-3 left-3'
-    : 'right-4'
   const showViewportTooltips = !isMobileLayout && !isHelpCollapsed && !hasModalScrim
   const cameraSyncChannel = cameraFollowChannel ?? cameraPublishChannel
   const cameraSyncRole: 'publish' | 'follow' | null = cameraFollowChannel
@@ -1998,7 +1908,7 @@ function App() {
       ]
     : editMode
       ? [
-          { keys: 'Click', description: getPickingModeDescription(effectivePickingMode) },
+          { keys: 'Click', description: getPickingModeDescription(pickingMode) },
           { keys: 'J / K', description: 'Step active ring' },
           { keys: 'R', description: 'Cycle rings' },
           { keys: 'D', description: 'Delete selected face' },
@@ -2007,7 +1917,7 @@ function App() {
           { keys: 'B', description: 'Toggle sidebar' },
         ]
       : [
-          { keys: 'Click', description: getPickingModeDescription(effectivePickingMode) },
+          { keys: 'Click', description: getPickingModeDescription(pickingMode) },
           { keys: 'Double Click', description: 'Recenter navigation' },
           { keys: 'T', description: 'Top-down view' },
           { keys: 'V', description: 'Experimental val3dity runner' },
@@ -2151,13 +2061,13 @@ function App() {
             {isMobileLayout ? (
               <div className="flex shrink-0 items-center gap-2">
                 <Badge variant="outline" className="border-accent/30 bg-accent/10 text-accent">
-                  {dataset ? countDatasetObjects(dataset) : 0}
+                  {datasetObjectCount}
                 </Badge>
               </div>
             ) : (
               <div className="flex h-8 w-full items-center justify-center border-t border-accent/30 bg-accent/10 text-accent">
                 <span className="font-mono text-sm font-medium leading-none">
-                  {dataset ? countDatasetObjects(dataset) : 0}
+                  {datasetObjectCount}
                 </span>
               </div>
             )}
@@ -2226,7 +2136,7 @@ function App() {
                     filteredFeatureItems={filteredFeatureItems}
                     isLoading={isLoading}
                     annotationSourceName={annotationSourceName}
-                    datasetFeatureCount={dataset ? countDatasetObjects(dataset) : 0}
+                    datasetFeatureCount={datasetObjectCount}
                     showFeatureSeparators={dataset?.cityJsonKind === 'CityJSONFeatures'}
                     showDesktopHeading={!isMobileLayout}
                     searchQuery={searchQuery}
@@ -2235,7 +2145,7 @@ function App() {
                     errorCodeFilters={availableErrorCodeFilters}
                     selectedErrorCodes={selectedErrorCodes}
                     onSearchQueryChange={handleSearchQueryChange}
-                    onShowOnlyInvalidFeaturesChange={handleShowOnlyInvalidFeaturesChange}
+                    onShowOnlyInvalidFeaturesChange={setShowOnlyInvalidFeatures}
                     onToggleErrorCodeFilter={handleToggleErrorCodeFilter}
                     onToggleAllErrorCodeFilters={handleToggleAllErrorCodeFilters}
                     onSelectFeature={handleSelectFeature}
@@ -2425,7 +2335,7 @@ function App() {
             selectedVertexIndex={selectedVertexIndex}
             appearanceMode={appearanceMode}
             attributeColor={attributeColorViewportState}
-            pickingMode={effectivePickingMode}
+            pickingMode={pickingMode}
             measurementActive={measurementActive}
             measurementPoints={measurementPoints}
             showVertexGizmo={showVertexGizmo}
@@ -2437,12 +2347,12 @@ function App() {
             onSelectFeature={handleViewportSelectFeature}
             onClearSelection={handleClearSelection}
             onSelectFace={handleSelectFace}
-            onSelectVertex={handleSelectVertex}
+            onSelectVertex={selectFaceVertex}
             onSelectSemanticSurface={handleSelectSemanticSurface}
             onVertexCommit={applyFeatureVertices}
             onCameraFocalLengthSync={setCameraFocalLength}
             onCameraPoseChange={handleCameraPoseChange}
-            onViewportCenterChange={handleViewportCenterChange}
+            onViewportCenterChange={setViewportCenter}
             onMeasurePoint={handleMeasurePoint}
             onDataRendered={handleViewportDataRendered}
             theme={theme}
@@ -2475,10 +2385,10 @@ function App() {
 
         {showInfoPanelStack && (
           <div className={cn('pointer-events-none absolute z-20 flex flex-col gap-2', isMobileLayout ? 'justify-start' : 'justify-end', infoPanelPositionClass)}>
-            {showSemanticPanel && activeSemanticSurface && (
+            {showSemanticPanel && selectedSemanticSurface && (
               <SemanticSurfacePanel
                 isOpen={infoPanelOpenSections.semantic}
-                semanticSurface={activeSemanticSurface}
+                semanticSurface={selectedSemanticSurface}
                 isMobileLayout={isMobileLayout}
                 onToggle={() => handleToggleInfoPanelSection('semantic')}
               />
@@ -2515,12 +2425,7 @@ function App() {
         )}
 
         {isMobileLayout ? (
-          <div
-            className={cn(
-              'pointer-events-none absolute z-10',
-              mobileViewportToolbarPositionClass,
-            )}
-          >
+          <div className="pointer-events-none absolute bottom-3 right-3 z-10">
             <MobileViewportToolbar
               showObjectExtents={showObjectExtents}
               onToggleObjectExtents={() => setShowObjectExtents((current) => !current)}
@@ -2555,7 +2460,7 @@ function App() {
               hasSelectedFeature={Boolean(selectedFeature)}
               appearanceMode={appearanceMode}
               colormapAvailable={availableAttributeColorViewportState != null}
-              pickingMode={effectivePickingMode}
+              pickingMode={pickingMode}
               measurementActive={measurementActive}
               showVertexGizmo={showVertexGizmo}
               hasSelectedVertex={selectedVertexIndex != null}
@@ -2584,12 +2489,7 @@ function App() {
         )}
 
         {!isMobileLayout && (
-          <div
-            className={cn(
-              'pointer-events-none absolute z-10',
-              viewportStatusBarPositionClass,
-            )}
-          >
+          <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10">
             <DesktopViewportStatusBar
               isPinnedAttributesOpen={isPinnedAttributesOpen}
               pinnedAttributeCount={pinnedAttributeCount}
@@ -2614,12 +2514,7 @@ function App() {
         )}
 
         {isMobileLayout && !editMode && (
-          <div
-            className={cn(
-              'pointer-events-none absolute z-10',
-              viewportGeometryBarPositionClass,
-            )}
-          >
+          <div className="pointer-events-none absolute bottom-3 left-3 z-10">
             <ViewportGeometryModeBar
               geometryDisplayMode={geometryDisplayMode}
               availableLods={availableLods}
