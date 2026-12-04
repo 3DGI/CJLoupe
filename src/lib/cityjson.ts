@@ -3,14 +3,14 @@ import * as io from 'vimoc/cityjson-core/io'
 import type { CityJsonParseOptions } from 'vimoc/cityjson-core/parse'
 import * as core from 'vimoc/cityjson-core/parse'
 import type { CityJsonHeader } from 'vimoc/cityjson-core/source-types'
-import { applyVal3dityExtensionValidation, createVal3dityExtensionSource, getDisplayCityObjectAttributes, hasVal3dityReport, parseValidationReport } from './cityjson-validation'
+import { applyVal3dityExtensionValidation, createVal3dityExtensionSource, getDisplayCityObjectAttributes, getVal3dityReport, parseValidationReport } from './cityjson-validation'
 import { CJLOUPE_VIEWER_STATE_PROPERTY, VIEWER_STATE_VERSION } from './viewer-state-schema'
 export function classifyJsonFile(file: File) { return io.classifyJsonFile(file, readAppFileText) }
 export { combineViewerDatasets } from 'vimoc/cityjson-core/parse'
 export * from './cityjson-validation'
 
 const appParsing: CityJsonParseOptions = {
-  onFeature: (feature, objects, header) => applyVal3dityExtensionValidation(feature, objects, hasVal3dityReport(header)),
+  onFeature: (feature, objects, header) => applyVal3dityExtensionValidation(feature, objects, getVal3dityReport(header) != null),
   objectAttributes: getDisplayCityObjectAttributes,
   onDataset(dataset, header) {
     const state = readEmbeddedViewerState(header)

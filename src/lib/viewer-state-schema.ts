@@ -30,7 +30,7 @@ export function isViewerCameraPose(value: unknown): value is ViewerCameraPose {
   )
 }
 
-function isVec3(value: unknown): value is Vec3 {
+export function isVec3(value: unknown): value is Vec3 {
   return isNumberArray(value) && value.length === 3
 }
 
@@ -46,6 +46,6 @@ function isNullablePositiveNumber(value: unknown) {
   return value === null || (isFiniteNumber(value) && value > 0)
 }
 
-function isFiniteNumber(value: unknown): value is number {
+export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }

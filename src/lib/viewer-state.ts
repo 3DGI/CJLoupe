@@ -11,6 +11,8 @@ import type {
 } from '@/types/cityjson'
 import {
   CJLOUPE_VIEWER_STATE_PROPERTY,
+  isFiniteNumber,
+  isVec3,
   isViewerCameraPose,
   VIEWER_STATE_VERSION,
 } from './viewer-state-schema'
@@ -195,18 +197,21 @@ export function decodeViewerState(encoded: string): ViewerShareStateV1 {
     }
     decoded = JSON.parse(new TextDecoder().decode(json)) as unknown
     if (compact && isRecord(decoded)) {
-      decoded = restoreDefaults(decoded, VIEWER_STATE_DEFAULTS)
-      if (isRecord(decoded) && isRecord(decoded.panels)) {
-        decoded.panels = restoreDefaults(decoded.panels, PANEL_DEFAULTS)
+      const restored = restoreDefaults(decoded, VIEWER_STATE_DEFAULTS)
+      if (isRecord(restored.panels)) {
+        restored.panels = restoreDefaults(restored.panels, PANEL_DEFAULTS)
       }
-      if (isRecord(decoded) && isRecord(decoded.appearance) && isRecord(decoded.appearance.attributeColor)) {
-        decoded.appearance.attributeColor = restoreDefaults(decoded.appearance.attributeColor, ATTRIBUTE_COLOR_DEFAULTS)
+      if (isRecord(restored.appearance)) {
+        if (isRecord(restored.appearance.attributeColor)) {
+          restored.appearance.attributeColor = restoreDefaults(restored.appearance.attributeColor, ATTRIBUTE_COLOR_DEFAULTS)
+        }
+        if (Array.isArray(restored.appearance.attributeColors)) {
+          restored.appearance.attributeColors = restored.appearance.attributeColors.map((settings) =>
+            isRecord(settings) ? restoreDefaults(settings, ATTRIBUTE_COLOR_DEFAULTS) : settings,
+          )
+        }
       }
-      if (isRecord(decoded) && isRecord(decoded.appearance) && Array.isArray(decoded.appearance.attributeColors)) {
-        decoded.appearance.attributeColors = decoded.appearance.attributeColors.map((settings) =>
-          isRecord(settings) ? restoreDefaults(settings, ATTRIBUTE_COLOR_DEFAULTS) : settings,
-        )
-      }
+      decoded = restored
     }
   } catch {
     throw new Error('The shared viewer state is not valid base64url JSON.')
@@ -312,9 +317,6 @@ export async function createViewerShareOutput(
 
   if (mode === 'file') {
     const source = dataset.sources[0]
-    if (!source) {
-      throw new Error('The original CityJSON source is not available for download.')
-    }
     return {
       kind: 'file',
       name: makeStateFileName(source.name, source.cityJsonKind),
@@ -339,11 +341,12 @@ export async function createViewerShareOutput(
 
   const validationSource = dataset.validationSource
   if (validationSource && validationSource.sourceKind !== 'embedded') {
-    if (!getSourceText(validationSource)) {
+    const reportText = getSourceText(validationSource)
+    if (!reportText) {
       throw new Error('The standalone validation report is not available for download.')
     }
     const reportName = makeUniqueArchiveName(makeValidationReportFileName(validationSource.name), usedNames)
-    files[reportName] = strToU8(getSourceText(validationSource)!)
+    files[reportName] = strToU8(reportText)
   }
   files['README.txt'] = strToU8(
     'CJLoupe view bundle\n\nExtract this archive, then drag all CityJSON files and the optional val3dity report into CJLoupe together.\n',
@@ -376,8 +379,8 @@ export function embedViewerStateInCityJson(
     const document = JSON.parse(sourceText) as Record<string, unknown>
     document[CJLOUPE_VIEWER_STATE_PROPERTY] = embedded
     const indentation = detectJsonIndentation(sourceText)
-    const trailingNewline = /(?:\r\n|\n|\r)$/.test(sourceText)
-    return `${JSON.stringify(document, null, indentation)}${trailingNewline ? detectLineEnding(sourceText) : ''}`
+    const trailingNewline = sourceText.match(/(\r\n|\n|\r)$/)?.[1] ?? ''
+    return `${JSON.stringify(document, null, indentation)}${trailingNewline}`
   }
 
   const parts = sourceText.split(/(\r\n|\n|\r)/)
@@ -482,64 +485,54 @@ function detectJsonIndentation(sourceText: string): string | number | undefined 
   return match?.[1] ?? 2
 }
 
-function detectLineEnding(sourceText: string) {
-  return sourceText.includes('\r\n') ? '\r\n' : sourceText.includes('\r') ? '\r' : '\n'
-}
-
 function isViewerShareStateV1(value: Record<string, unknown>): value is ViewerShareStateV1 {
   if (!isViewerCameraPose(value.camera) || !isRecord(value.selection) || !isRecord(value.appearance) ||
       !isRecord(value.interaction) || !isRecord(value.filters) || !isRecord(value.measurement)) {
     return false
   }
 
-  if (value.panels !== undefined && !isPanelState(value.panels)) {
+  if (value.panels !== undefined && (
+    !isRecord(value.panels) ||
+    typeof value.panels.leftPanelCollapsed !== 'boolean' ||
+    typeof value.panels.pinnedAttributesOpen !== 'boolean' ||
+    typeof value.panels.semanticSurfaceOpen !== 'boolean'
+  )) {
     return false
   }
 
-  const selection = value.selection
-  const appearance = value.appearance
-  const interaction = value.interaction
-  const filters = value.filters
-  const measurement = value.measurement
+  const { selection, appearance, interaction, filters, measurement } = value
+  const displayMode = selection.geometryDisplayMode
   return (
     isNullableString(selection.featureId) &&
     isNullableString(selection.objectId) &&
-    isGeometryDisplayMode(selection.geometryDisplayMode) &&
+    isRecord(displayMode) && (displayMode.kind === 'best' || (displayMode.kind === 'lod' && typeof displayMode.lod === 'string')) &&
     isNullableNonNegativeInteger(selection.geometryIndex) &&
     isNullableNonNegativeInteger(selection.faceIndex) &&
     isNonNegativeInteger(selection.faceRingIndex) &&
     isNullableNonNegativeInteger(selection.vertexIndex) &&
     isNullableNonNegativeInteger(selection.faceVertexEntryIndex) &&
     typeof selection.semanticSurfaceSelected === 'boolean' &&
-    isAppearanceMode(appearance.mode) &&
+    (appearance.mode === 'regular' || appearance.mode === 'normal' || appearance.mode === 'semantic' || appearance.mode === 'colormap') &&
     (appearance.attributeColor === null || isAttributeColorSettings(appearance.attributeColor)) &&
     (appearance.attributeColors === undefined || (Array.isArray(appearance.attributeColors) && appearance.attributeColors.every(isAttributeColorSettings))) &&
     typeof interaction.isolateSelectedFeature === 'boolean' &&
     typeof interaction.editMode === 'boolean' &&
-    isPickingMode(interaction.pickingMode) &&
+    (interaction.pickingMode === 'none' || interaction.pickingMode === 'object' || interaction.pickingMode === 'face' || interaction.pickingMode === 'vertex') &&
     typeof interaction.hideOccludedEditEdges === 'boolean' &&
     typeof interaction.showVertexGizmo === 'boolean' &&
     (interaction.mobileInspectMode === 'object' || interaction.mobileInspectMode === 'surface') &&
     typeof filters.searchQuery === 'string' &&
     typeof filters.showOnlyInvalidFeatures === 'boolean' &&
-    (filters.selectedErrorCodes === null || isNumberArray(filters.selectedErrorCodes, true)) &&
-    isStringArray(filters.pinnedAttributeKeys) &&
+    (filters.selectedErrorCodes === null || (Array.isArray(filters.selectedErrorCodes) && filters.selectedErrorCodes.every(isNonNegativeInteger))) &&
+    Array.isArray(filters.pinnedAttributeKeys) && filters.pinnedAttributeKeys.every((entry) => typeof entry === 'string') &&
     typeof measurement.active === 'boolean' &&
     Array.isArray(measurement.points) && measurement.points.length <= 2 && measurement.points.every(isVec3)
   )
 }
 
-function isPanelState(value: unknown) {
-  return isRecord(value) &&
-    typeof value.leftPanelCollapsed === 'boolean' &&
-    typeof value.pinnedAttributesOpen === 'boolean' &&
-    typeof value.semanticSurfaceOpen === 'boolean'
-}
-
 function isAttributeColorSettings(value: unknown) {
   if (!isRecord(value)) return false
-  const domain = value.domain
-  const customColors = value.customColors
+  const { domain, customColors } = value
   return (
     typeof value.key === 'string' &&
     typeof value.inheritsParent === 'boolean' &&
@@ -551,24 +544,8 @@ function isAttributeColorSettings(value: unknown) {
   )
 }
 
-function isGeometryDisplayMode(value: unknown): value is ViewerGeometryDisplayMode {
-  return isRecord(value) && (value.kind === 'best' || (value.kind === 'lod' && typeof value.lod === 'string'))
-}
-
-function isAppearanceMode(value: unknown): value is ViewerAppearanceMode {
-  return value === 'regular' || value === 'normal' || value === 'semantic' || value === 'colormap'
-}
-
-function isPickingMode(value: unknown): value is ViewerPickingMode {
-  return value === 'none' || value === 'object' || value === 'face' || value === 'vertex'
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -581,16 +558,4 @@ function isNullableNonNegativeInteger(value: unknown) {
 
 function isNullableString(value: unknown) {
   return value === null || typeof value === 'string'
-}
-
-function isVec3(value: unknown): value is Vec3 {
-  return isNumberArray(value, false) && value.length === 3
-}
-
-function isNumberArray(value: unknown, integersOnly: boolean): value is number[] {
-  return Array.isArray(value) && value.every((entry) => integersOnly ? isNonNegativeInteger(entry) : isFiniteNumber(entry))
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
 }

@@ -36,33 +36,6 @@ export type Val3dityExtensionReport = {
   val3dityVersion?: string
   val3dity_version?: string
   validity?: boolean
-  parameters?: Record<string, number | string | boolean>
-  featuresOverview?: Val3dityExtensionSummary[]
-  features_overview?: Val3dityExtensionSummary[]
-  primitivesOverview?: Val3dityExtensionSummary[]
-  primitives_overview?: Val3dityExtensionSummary[]
-  errorCodeSummary?: Val3dityExtensionErrorCodeCount[]
-  error_code_summary?: Val3dityExtensionErrorCodeCount[]
-  datasetErrors?: Val3dityExtensionDatasetError[]
-  dataset_errors?: Val3dityExtensionDatasetError[]
-}
-
-export type Val3dityExtensionSummary = {
-  type?: string
-  total?: number
-  valid?: number
-}
-
-export type Val3dityExtensionErrorCodeCount = {
-  code?: number
-  count?: number
-}
-
-export type Val3dityExtensionDatasetError = {
-  code?: number
-  description?: string
-  info?: string
-  sourceId?: string
 }
 
 export type Val3dityExtensionValidation = {
@@ -118,14 +91,10 @@ export function createVal3dityExtensionSource(
   }
 }
 
-export function hasVal3dityReport(header: CityJsonHeader) {
-  return getVal3dityReport(header) != null
-}
-
 export function getVal3dityReport(header: CityJsonHeader) {
   const report = header['+val3dity-report']
   return isRecord(report) &&
-    typeof getVal3dityReportVersion(report) === 'string' &&
+    getVal3dityReportVersion(report) !== null &&
     typeof report.validity === 'boolean'
     ? (report as Val3dityExtensionReport)
     : null
@@ -297,16 +266,7 @@ export function assertValidationAnnotationsMatchDataset(
   dataset: ViewerDataset,
   annotations: Map<string, { validity: boolean; errors: ViewerValidationError[] }>,
 ) {
-  const datasetFeatureIds = new Set(dataset.features.map((feature) => feature.id))
-  let matchingFeatureCount = 0
-
-  for (const featureId of annotations.keys()) {
-    if (datasetFeatureIds.has(featureId)) {
-      matchingFeatureCount += 1
-    }
-  }
-
-  if (matchingFeatureCount === 0) {
+  if (!dataset.features.some((feature) => annotations.has(feature.id))) {
     throw new Error('Validation report does not match the currently loaded CityJSON features.')
   }
 }
@@ -408,12 +368,7 @@ export function parseValidationLocation(...sources: Array<string | undefined>) {
       continue
     }
 
-    const coordinates = match.slice(1, 4).map((entry) => Number.parseFloat(entry))
-    if (coordinates.some((value) => Number.isNaN(value))) {
-      continue
-    }
-
-    return coordinates as Vec3
+    return match.slice(1, 4).map(Number.parseFloat) as Vec3
   }
 
   return null
