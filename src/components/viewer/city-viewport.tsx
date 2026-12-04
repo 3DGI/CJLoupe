@@ -35,7 +35,6 @@ import {
 } from 'vimoc/cityjson-core/geometry'
 import { measurePerformance } from 'vimoc/cityjson-core/performance'
 import type { ViewerCameraPose } from '@/lib/viewer-state-schema'
-import { isViewerCameraPose } from '@/lib/viewer-state-schema'
 import { viewerObjectKey } from 'vimoc/cityjson-core/identity'
 import type {
   PolygonRings,
@@ -51,10 +50,9 @@ import type {
   ViewerSemanticSurface
 } from '@/types/cityjson'
 
-const VIEWPORT_FOG_DENSITY = {
-  light: 0.000005,
-  dark: 0.000005,
-} as const
+const VIEWPORT_FOG_DENSITY = 0.000005
+const SELECTION_OUTLINE_COLOR = '#7ee7e7'
+const SELECTION_TINT_THREE_COLOR = new THREE.Color(SELECTION_TINT_COLOR)
 
 const EDIT_VERTEX_PICK_RADIUS_PIXELS = 14
 const SELECTION_OUTLINE_THICKNESS_PIXELS = 4
@@ -85,14 +83,13 @@ type CameraSyncTransport = {
   channel: BroadcastChannel
 }
 
-const SELECTION_EFFECT_COLORS: Record<Theme, { outline: string }> = {
-  light: {
-    outline: '#7ee7e7',
-  },
-  dark: {
-    outline: '#7ee7e7',
-  },
-}
+type EditWireframeKey =
+  | 'base'
+  | 'highlight'
+  | 'activeRing'
+  | 'vertexEdge'
+  | 'highlightVertexEdge'
+  | 'activeRingVertexEdge'
 
 type CityViewportProps = {
   ref?: Ref<CityViewportHandle>
@@ -156,7 +153,6 @@ type Runtime = LayerState & {
   lighting: ViewportLighting
   handleGroup: THREE.Group
   edgeGroup: THREE.Group
-  annotationGroup: THREE.Group
   measurementGroup: THREE.Group
   objectExtentGroup: THREE.Group
   selectionOutlineScene: THREE.Scene
@@ -173,13 +169,7 @@ type Runtime = LayerState & {
   editPoints: THREE.Points | null
   selectedEditPoint: THREE.Points | null
   transformProxy: THREE.Object3D | null
-  editBaseEdges: LineSegments2 | null
-  editHighlightEdges: LineSegments2 | null
-  editActiveRingEdges: LineSegments2 | null
-  editVertexEdges: LineSegments2 | null
-  editHighlightVertexEdges: LineSegments2 | null
-  editActiveRingVertexEdges: LineSegments2 | null
-  annotationVertexMarkers: THREE.Points[]
+  editWireframes: Record<EditWireframeKey, LineSegments2> | null
   featureDrafts: Map<string, Vec3[]>
   isArcballInteracting: boolean
   editPivot: Vec3 | null
@@ -331,7 +321,7 @@ class SelectionOutlineEffectMaterial extends THREE.ShaderMaterial {
       depthWrite: false,
       uniforms: {
         map: { value: null },
-        color: { value: new THREE.Color(SELECTION_EFFECT_COLORS.dark.outline) },
+        color: { value: new THREE.Color(SELECTION_OUTLINE_COLOR) },
         thickness: { value: SELECTION_OUTLINE_THICKNESS_PIXELS },
       },
       vertexShader: /* glsl */`
@@ -392,150 +382,69 @@ function createSelectionOutlineTarget() {
   })
 }
 
-function CityViewport({
-  ref,
-  data,
-  cameraFocalLength,
-  hideOccludedEditEdges,
-  isolateSelectedFeature,
-  showObjectExtents,
-  geometryChange,
-  viewportResetRevision,
-  topDownViewRevision,
-  focusRevision,
-  focusTarget,
-  selectedFeatureId,
-  activeObjectId,
-  geometryDisplayMode,
-  activeGeometryIndex,
-  editMode,
-  selectedFaceIndex,
-  selectedFaceRingIndex,
-  selectedVertexIndex,
-  appearanceMode,
-  pickingMode,
-  measurementActive,
-  measurementPoints,
-  showVertexGizmo,
-  attributeColor,
-  mobileInteraction,
-  mobileSelectionMode,
-  cameraSyncChannel,
-  cameraSyncRole,
-  cameraRestoreRequest,
-  onSelectFeature,
-  onClearSelection,
-  onSelectFace,
-  onSelectVertex,
-  onSelectSemanticSurface,
-  onVertexCommit,
-  onCameraFocalLengthSync,
-  onCameraPoseChange,
-  onViewportCenterChange,
-  onMeasurePoint,
-  onDataRendered,
-  theme,
-}: CityViewportProps) {
+function pickViewSelection(props: ViewSelection): ViewSelection {
+  return {
+    selectedFeatureId: props.selectedFeatureId,
+    activeObjectId: props.activeObjectId,
+    geometryDisplayMode: props.geometryDisplayMode,
+    activeGeometryIndex: props.activeGeometryIndex,
+    editMode: props.editMode,
+    selectedFaceIndex: props.selectedFaceIndex,
+    selectedFaceRingIndex: props.selectedFaceRingIndex,
+    selectedVertexIndex: props.selectedVertexIndex,
+  }
+}
+
+function CityViewport(props: CityViewportProps) {
+  const {
+    ref,
+    data,
+    cameraFocalLength,
+    hideOccludedEditEdges,
+    isolateSelectedFeature,
+    showObjectExtents,
+    geometryChange,
+    viewportResetRevision,
+    topDownViewRevision,
+    focusRevision,
+    focusTarget,
+    selectedFeatureId,
+    activeObjectId,
+    geometryDisplayMode,
+    activeGeometryIndex,
+    editMode,
+    selectedFaceIndex,
+    selectedFaceRingIndex,
+    selectedVertexIndex,
+    appearanceMode,
+    measurementActive,
+    measurementPoints,
+    showVertexGizmo,
+    attributeColor,
+    cameraSyncChannel,
+    cameraSyncRole,
+    cameraRestoreRequest,
+    theme,
+  } = props
   const containerRef = useRef<HTMLDivElement>(null)
   const runtimeRef = useRef<Runtime | null>(null)
   const fittedDatasetKeyRef = useRef<string | null>(null)
-  const dataRef = useRef<ViewerDataset | null>(data)
+  const latestPropsRef = useRef(props)
   const initialCameraFocalLengthRef = useRef(cameraFocalLength)
   const handledTopDownViewRevisionRef = useRef(topDownViewRevision)
   const handledCameraRestoreRevisionRef = useRef(-1)
-  const hideOccludedEditEdgesRef = useRef(hideOccludedEditEdges)
-  const isolateSelectedFeatureRef = useRef(isolateSelectedFeature)
-  const selectionRef = useRef({
-    selectedFeatureId,
-    activeObjectId,
-    geometryDisplayMode,
-    activeGeometryIndex,
-    editMode,
-    selectedFaceIndex,
-    selectedFaceRingIndex,
-    selectedVertexIndex,
-  })
-  const previousSelectionRef = useRef({
-    selectedFeatureId,
-    activeObjectId,
-    geometryDisplayMode,
-    activeGeometryIndex,
-    editMode,
-    selectedFaceIndex,
-    selectedFaceRingIndex,
-    selectedVertexIndex,
-  })
+  const previousSelectionRef = useRef(pickViewSelection(props))
   const previousIsolateSelectedFeatureRef = useRef(isolateSelectedFeature)
   const previousGeometryDisplayModeRef = useRef(geometryDisplayMode)
-  const onSelectFeatureRef = useRef(onSelectFeature)
-  const onClearSelectionRef = useRef(onClearSelection)
-  const onSelectFaceRef = useRef(onSelectFace)
-  const onSelectVertexRef = useRef(onSelectVertex)
-  const onSelectSemanticSurfaceRef = useRef(onSelectSemanticSurface)
-  const onVertexCommitRef = useRef(onVertexCommit)
-  const onCameraFocalLengthSyncRef = useRef(onCameraFocalLengthSync)
-  const onCameraPoseChangeRef = useRef(onCameraPoseChange)
-  const onViewportCenterChangeRef = useRef(onViewportCenterChange)
-  const onMeasurePointRef = useRef(onMeasurePoint)
-  const onDataRenderedRef = useRef(onDataRendered)
-  const themeRef = useRef(theme)
-  const appearanceModeRef = useRef(appearanceMode)
-  const attributeColorRef = useRef(attributeColor)
-  const pickingModeRef = useRef(pickingMode)
-  const measurementActiveRef = useRef(measurementActive)
-  const showVertexGizmoRef = useRef(showVertexGizmo)
-  const mobileInteractionRef = useRef(mobileInteraction)
-  const mobileSelectionModeRef = useRef(mobileSelectionMode)
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null)
-  const cameraSyncClientIdRef = useRef(createCameraSyncClientId())
+  const cameraSyncClientIdRef = useRef(globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
   const cameraSyncTransportRef = useRef<CameraSyncTransport | null>(null)
   const lastCameraSyncPoseRef = useRef<ViewerCameraPose | null>(null)
   const pendingCameraSyncFrameRef = useRef<number | null>(null)
 
   useEffect(() => {
-    dataRef.current = data
-  }, [data])
-
-  useEffect(() => {
-    hideOccludedEditEdgesRef.current = hideOccludedEditEdges
-  }, [hideOccludedEditEdges])
-
-  useEffect(() => {
-    isolateSelectedFeatureRef.current = isolateSelectedFeature
-  }, [isolateSelectedFeature])
-
-  useEffect(() => {
-    selectionRef.current = {
-      selectedFeatureId,
-      activeObjectId,
-      geometryDisplayMode,
-      activeGeometryIndex,
-      editMode,
-      selectedFaceIndex,
-      selectedFaceRingIndex,
-      selectedVertexIndex,
-    }
-  }, [selectedFeatureId, activeObjectId, geometryDisplayMode, activeGeometryIndex, editMode, selectedFaceIndex, selectedFaceRingIndex, selectedVertexIndex])
-
-  useEffect(() => { onSelectFeatureRef.current = onSelectFeature }, [onSelectFeature])
-  useEffect(() => { onClearSelectionRef.current = onClearSelection }, [onClearSelection])
-  useEffect(() => { onSelectFaceRef.current = onSelectFace }, [onSelectFace])
-  useEffect(() => { onSelectVertexRef.current = onSelectVertex }, [onSelectVertex])
-  useEffect(() => { onSelectSemanticSurfaceRef.current = onSelectSemanticSurface }, [onSelectSemanticSurface])
-  useEffect(() => { onVertexCommitRef.current = onVertexCommit }, [onVertexCommit])
-  useEffect(() => { onCameraFocalLengthSyncRef.current = onCameraFocalLengthSync }, [onCameraFocalLengthSync])
-  useEffect(() => { onCameraPoseChangeRef.current = onCameraPoseChange }, [onCameraPoseChange])
-  useEffect(() => { onViewportCenterChangeRef.current = onViewportCenterChange }, [onViewportCenterChange])
-  useEffect(() => { onMeasurePointRef.current = onMeasurePoint }, [onMeasurePoint])
-  useEffect(() => { onDataRenderedRef.current = onDataRendered }, [onDataRendered])
-  useEffect(() => { themeRef.current = theme }, [theme])
-  useEffect(() => { appearanceModeRef.current = appearanceMode }, [appearanceMode])
-  useEffect(() => { attributeColorRef.current = attributeColor }, [attributeColor])
-  useEffect(() => { pickingModeRef.current = pickingMode }, [pickingMode])
-  useEffect(() => { measurementActiveRef.current = measurementActive }, [measurementActive])
-  useEffect(() => { showVertexGizmoRef.current = showVertexGizmo }, [showVertexGizmo])
-  useEffect(() => { mobileInteractionRef.current = mobileInteraction }, [mobileInteraction])
-  useEffect(() => { mobileSelectionModeRef.current = mobileSelectionMode }, [mobileSelectionMode])
+    latestPropsRef.current = props
+  })
 
   const emitCameraPose = useCallback((transport = cameraSyncTransportRef.current) => {
     const runtime = runtimeRef.current
@@ -543,8 +452,9 @@ function CityViewport({
       return
     }
 
-    const pose = readCameraSyncPose(runtime, dataRef.current)
-    onCameraPoseChangeRef.current(pose)
+    const latest = latestPropsRef.current
+    const pose = readCameraSyncPose(runtime, latest.data)
+    latest.onCameraPoseChange(pose)
     if (!transport || transport.role !== 'publish') {
       return
     }
@@ -575,7 +485,7 @@ function CityViewport({
     }
 
     const scene = new THREE.Scene()
-    scene.fog = new THREE.FogExp2('#061120', VIEWPORT_FOG_DENSITY.dark)
+    scene.fog = new THREE.FogExp2('#061120', VIEWPORT_FOG_DENSITY)
 
     const camera = createViewerCamera(initialCameraFocalLengthRef.current, 1)
 
@@ -611,7 +521,12 @@ function CityViewport({
 
     const lighting = createViewportLighting(scene)
 
-    const layerState = createLayerState({ theme: themeRef.current, appearanceMode: appearanceModeRef.current, attributeColor: attributeColorRef.current })
+    const initialProps = latestPropsRef.current
+    const layerState = createLayerState({
+      theme: initialProps.theme,
+      appearanceMode: initialProps.appearanceMode,
+      attributeColor: initialProps.attributeColor,
+    })
     const rootGroup = layerState.rootGroup
     scene.add(rootGroup)
 
@@ -620,9 +535,6 @@ function CityViewport({
 
     const edgeGroup = new THREE.Group()
     scene.add(edgeGroup)
-
-    const annotationGroup = new THREE.Group()
-    scene.add(annotationGroup)
 
     const measurementGroup = new THREE.Group()
     scene.add(measurementGroup)
@@ -644,11 +556,12 @@ function CityViewport({
     const selectionOutlineEffectQuad = new FullScreenQuad(new SelectionOutlineEffectMaterial())
 
     const frame = createFrameScheduler(() => {
+      const latest = latestPropsRef.current
       measurePerformance('cjvis:viewport:render-frame', () => drawViewport(runtime))
-      reportViewportCenter(runtime, dataRef.current, onViewportCenterChangeRef.current)
+      latest.onViewportCenterChange(getViewportCenter(runtime, latest.data))
       const renderedDataset = runtime.pendingRenderedDataset
       runtime.pendingRenderedDataset = null
-      if (renderedDataset) onDataRenderedRef.current(renderedDataset)
+      if (renderedDataset) latest.onDataRendered(renderedDataset)
     }, callback => window.requestAnimationFrame(callback), id => window.cancelAnimationFrame(id))
     const runtime: Runtime = {
       ...layerState,
@@ -663,7 +576,6 @@ function CityViewport({
       lighting,
       handleGroup,
       edgeGroup,
-      annotationGroup,
       measurementGroup,
       objectExtentGroup,
       selectionOutlineScene,
@@ -680,20 +592,14 @@ function CityViewport({
       editPoints: null,
       selectedEditPoint: null,
       transformProxy: null,
-      editBaseEdges: null,
-      editHighlightEdges: null,
-      editActiveRingEdges: null,
-      editVertexEdges: null,
-      editHighlightVertexEdges: null,
-      editActiveRingVertexEdges: null,
-      annotationVertexMarkers: [],
+      editWireframes: null,
       featureDrafts: new Map(),
       sceneScale: 1,
       isArcballInteracting: false,
       editPivot: null,
     }
     runtime.raycaster.params.Points.threshold = 1
-    applyViewportTheme(runtime, themeRef.current)
+    applyViewportTheme(runtime, initialProps.theme)
 
     runtimeRef.current = runtime
     let pendingWheelIdleTimeout: number | null = null
@@ -779,7 +685,8 @@ function CityViewport({
 
     const handleClick = (event: MouseEvent) => {
       const activeRuntime = runtimeRef.current
-      const currentData = dataRef.current
+      const latest = latestPropsRef.current
+      const currentData = latest.data
       if (!activeRuntime || !currentData) {
         return
       }
@@ -795,52 +702,48 @@ function CityViewport({
 
       updateRaycastPointer(activeRuntime, event)
 
-      const selection = selectionRef.current
-      if (measurementActiveRef.current) {
+      if (latest.measurementActive) {
         const point = getMeasurementPoint(
           activeRuntime,
           currentData,
-          selection,
+          latest,
           event,
-          hideOccludedEditEdgesRef.current,
+          latest.hideOccludedEditEdges,
         )
         if (point) {
-          onMeasurePointRef.current(point)
+          latest.onMeasurePoint(point)
         }
         return
       }
 
-      const usesMobileTapSelection = mobileInteractionRef.current
-      const mobileSurfaceSelection =
-        usesMobileTapSelection &&
-        appearanceModeRef.current === 'semantic' &&
-        mobileSelectionModeRef.current === 'surface'
+      const usesMobileTapSelection = latest.mobileInteraction
+      const picksSemanticSurface = usesMobileTapSelection
+        ? latest.appearanceMode === 'semantic' && latest.mobileSelectionMode === 'surface'
+        : !latest.editMode && latest.pickingMode === 'face'
 
       if (!usesMobileTapSelection) {
-        const pickingMode = pickingModeRef.current
-
-        if (selection.editMode && pickingMode === 'vertex') {
+        if (latest.editMode && latest.pickingMode === 'vertex') {
           const nearestVertexIndex = findNearestEditVertexIndexOnScreen(
             activeRuntime,
             currentData,
-            selection,
+            latest,
             event,
-            hideOccludedEditEdgesRef.current,
+            latest.hideOccludedEditEdges,
           )
           if (nearestVertexIndex != null) {
-            onSelectVertexRef.current(nearestVertexIndex)
+            latest.onSelectVertex(nearestVertexIndex)
           }
           return
         }
 
-        if (selection.editMode) {
-          if (pickingMode !== 'face') {
+        if (latest.editMode) {
+          if (latest.pickingMode !== 'face') {
             return
           }
 
           const activeObjectKey =
-            selection.selectedFeatureId && selection.activeObjectId
-              ? viewerObjectKey(selection.selectedFeatureId, selection.activeObjectId)
+            latest.selectedFeatureId && latest.activeObjectId
+              ? viewerObjectKey(latest.selectedFeatureId, latest.activeObjectId)
               : null
           if (!activeObjectKey) {
             return
@@ -849,125 +752,72 @@ function CityViewport({
           const meshHits = activeRuntime.raycaster.intersectObjects(getPickableObjects(activeRuntime), false)
           const activeHit = meshHits.find((hit) => resolveObjectHit(hit)?.key === activeObjectKey)
           const resolvedHit = activeHit ? resolveObjectHit(activeHit) : null
-          const faceIndex = resolvedHit?.faceIndex ?? null
 
-          onSelectFaceRef.current(faceIndex)
+          latest.onSelectFace(resolvedHit?.faceIndex ?? null)
           return
         }
 
-        if (pickingMode === 'face') {
-          const meshHits = activeRuntime.raycaster.intersectObjects(
-            getPickableObjects(activeRuntime),
-            false,
-          )
-          const meshHit = meshHits[0]
-          const resolvedHit = meshHit ? resolveObjectHit(meshHit) : null
-          if (!resolvedHit) {
-            onClearSelectionRef.current()
-            onSelectSemanticSurfaceRef.current(null)
-            onSelectFaceRef.current(null)
-            return
-          }
-
-          const { featureId, objectId, geometryIndex, faceIndex } = resolvedHit
-
-          const feature = currentData.features.find((candidate) => candidate.id === featureId) ?? null
-          const object = feature?.objects.find((candidate) => candidate.id === objectId) ?? null
-          const geometry = getObjectGeometryByIndex(object, geometryIndex ?? null)
-          const surface = faceIndex != null ? geometry?.semanticSurfaces[faceIndex] ?? null : null
-
-          onSelectSemanticSurfaceRef.current(
-            faceIndex != null && geometryIndex != null
-              ? {
-                  featureId,
-                  objectId,
-                  geometryIndex,
-                  faceIndex,
-                  surface,
-                }
-              : null,
-          )
-          return
-        }
-
-        if (pickingMode !== 'object') {
+        if (!picksSemanticSurface && latest.pickingMode !== 'object') {
           return
         }
       }
 
-      if (mobileSurfaceSelection) {
-        const meshHits = activeRuntime.raycaster.intersectObjects(
-          getPickableObjects(activeRuntime),
-          false,
-        )
-        const meshHit = meshHits[0]
-        const resolvedHit = meshHit ? resolveObjectHit(meshHit) : null
+      const meshHit = activeRuntime.raycaster.intersectObjects(getPickableObjects(activeRuntime), false)[0]
+      const resolvedHit = meshHit ? resolveObjectHit(meshHit) : null
+
+      if (picksSemanticSurface) {
         if (!resolvedHit) {
-          onSelectSemanticSurfaceRef.current(null)
+          if (!usesMobileTapSelection) {
+            latest.onClearSelection()
+            latest.onSelectFace(null)
+          }
+          latest.onSelectSemanticSurface(null)
           return
         }
 
         const { featureId, objectId, geometryIndex, faceIndex } = resolvedHit
-
         const feature = currentData.features.find((candidate) => candidate.id === featureId) ?? null
         const object = feature?.objects.find((candidate) => candidate.id === objectId) ?? null
         const geometry = getObjectGeometryByIndex(object, geometryIndex ?? null)
         const surface = faceIndex != null ? geometry?.semanticSurfaces[faceIndex] ?? null : null
 
-        onSelectSemanticSurfaceRef.current(
+        latest.onSelectSemanticSurface(
           faceIndex != null && geometryIndex != null
-            ? {
-                featureId,
-                objectId,
-                geometryIndex,
-                faceIndex,
-                surface,
-              }
+            ? { featureId, objectId, geometryIndex, faceIndex, surface }
             : null,
         )
         return
       }
 
-      const meshHits = activeRuntime.raycaster.intersectObjects(
-        getPickableObjects(activeRuntime),
-        false,
-      )
-      const meshHit = meshHits[0]
-      const resolvedHit = meshHit ? resolveObjectHit(meshHit) : null
       if (resolvedHit) {
-        const { featureId, objectId, geometryIndex } = resolvedHit
-        onSelectSemanticSurfaceRef.current(null)
-        onSelectFeatureRef.current(featureId, objectId, geometryIndex ?? null)
+        latest.onSelectSemanticSurface(null)
+        latest.onSelectFeature(resolvedHit.featureId, resolvedHit.objectId, resolvedHit.geometryIndex ?? null)
         return
       }
 
-      onClearSelectionRef.current()
+      latest.onClearSelection()
       if (usesMobileTapSelection) {
-        onSelectSemanticSurfaceRef.current(null)
+        latest.onSelectSemanticSurface(null)
       }
-      onSelectVertexRef.current(null)
+      latest.onSelectVertex(null)
     }
 
     const handleDoubleClick = (event: MouseEvent) => {
       const activeRuntime = runtimeRef.current
-      if (!activeRuntime || measurementActiveRef.current) {
+      if (!activeRuntime || latestPropsRef.current.measurementActive) {
         return
       }
 
       updateRaycastPointer(activeRuntime, event)
-      const meshHits = activeRuntime.raycaster.intersectObjects(
+      const meshHit = activeRuntime.raycaster.intersectObjects(
         getPickableObjects(activeRuntime),
         false,
-      )
-      const meshHit = meshHits[0]
+      )[0]
       if (!meshHit) {
         return
       }
 
-      const center = getArcballCenter(activeRuntime.arcball).clone()
-      const delta = new THREE.Vector3().subVectors(meshHit.point, center)
-      const nextPosition = activeRuntime.camera.position.clone().add(delta)
-      setArcballPose(activeRuntime, meshHit.point, nextPosition)
+      panArcballToCenter(activeRuntime, meshHit.point)
       requestRender()
       scheduleCameraSyncPose()
     }
@@ -987,23 +837,25 @@ function CityViewport({
       arcball.enabled = !isDragging
 
       if (!isDragging) {
-        const featureId = selectionRef.current.selectedFeatureId
+        const latest = latestPropsRef.current
+        const featureId = latest.selectedFeatureId
         if (!featureId) {
           return
         }
 
         const committedVertices = runtime.featureDrafts.get(featureId)?.map((vertex) => [...vertex] as Vec3)
         if (committedVertices) {
-          onVertexCommitRef.current(featureId, committedVertices)
+          latest.onVertexCommit(featureId, committedVertices)
         }
       }
     })
 
     transform.addEventListener('objectChange', () => {
       const activeRuntime = runtimeRef.current
-      const currentData = dataRef.current
-      const featureId = selectionRef.current.selectedFeatureId
-      const vertexIndex = selectionRef.current.selectedVertexIndex
+      const latest = latestPropsRef.current
+      const currentData = latest.data
+      const featureId = latest.selectedFeatureId
+      const vertexIndex = latest.selectedVertexIndex
       if (!activeRuntime || !currentData || !featureId || vertexIndex == null) {
         return
       }
@@ -1021,14 +873,14 @@ function CityViewport({
         handle.position.y + pivot[1],
         handle.position.z + pivot[2],
       ]
-      rebuildFeatureGeometry(activeRuntime, currentData, featureId, selectionRef.current, vertexIndex)
+      rebuildFeatureGeometry(activeRuntime, currentData, featureId, latest, vertexIndex)
       rebuildEditWireframe(
         activeRuntime,
         currentData,
-        selectionRef.current,
-        hideOccludedEditEdgesRef.current,
+        latest,
+        latest.hideOccludedEditEdges,
       )
-      syncEditPointGeometry(activeRuntime, currentData, selectionRef.current)
+      syncEditPointGeometry(activeRuntime, currentData, latest)
       requestRender()
     })
 
@@ -1103,7 +955,7 @@ function CityViewport({
     }
 
     const handleCameraSyncMessage = (event: MessageEvent) => {
-      const message = parseCameraSyncMessage(event.data)
+      const message = event.data as CameraSyncMessage | null
       if (!message || message.sourceId === cameraSyncClientIdRef.current) {
         return
       }
@@ -1130,9 +982,10 @@ function CityViewport({
         window.clearInterval(requestInterval)
         requestInterval = null
       }
+      const latest = latestPropsRef.current
       lastCameraSyncPoseRef.current = message.pose
-      applyCameraSyncPose(runtime, message.pose, dataRef.current, onCameraFocalLengthSyncRef.current)
-      requestViewportRender(runtime)
+      applyCameraSyncPose(runtime, message.pose, latest.data, latest.onCameraFocalLengthSync)
+      runtime.frame.request()
       scheduleCameraSyncPose()
     }
 
@@ -1163,32 +1016,32 @@ function CityViewport({
       return
     }
 
+    const latest = latestPropsRef.current
     measurePerformance('cjvis:viewport:data-update-total', () => {
-      rebuildScene(runtime, data, selectionRef.current)
+      rebuildScene(runtime, data, latest)
       const datasetKey = getDatasetViewKey(data)
       if (fittedDatasetKeyRef.current !== datasetKey) {
         measurePerformance('cjvis:viewport:fit-camera-to-dataset', () => fitCameraToDataset(runtime, data))
         fittedDatasetKeyRef.current = datasetKey
       }
-      measurePerformance('cjvis:viewport:rebuild-annotations', () => rebuildAnnotations(runtime))
       measurePerformance('cjvis:viewport:sync-selection', () =>
         syncSelection(
           runtime,
           data,
-          selectionRef.current,
-          hideOccludedEditEdgesRef.current,
-          isolateSelectedFeatureRef.current,
-          showVertexGizmoRef.current,
+          latest,
+          latest.hideOccludedEditEdges,
+          latest.isolateSelectedFeature,
+          latest.showVertexGizmo,
         ),
       )
-      previousSelectionRef.current = selectionRef.current
-      previousIsolateSelectedFeatureRef.current = isolateSelectedFeatureRef.current
-      previousGeometryDisplayModeRef.current = selectionRef.current.geometryDisplayMode
+      previousSelectionRef.current = pickViewSelection(latest)
+      previousIsolateSelectedFeatureRef.current = latest.isolateSelectedFeature
+      previousGeometryDisplayModeRef.current = latest.geometryDisplayMode
       if (cameraSyncTransportRef.current?.role === 'follow' && lastCameraSyncPoseRef.current) {
-        applyCameraSyncPose(runtime, lastCameraSyncPoseRef.current, data, onCameraFocalLengthSyncRef.current)
+        applyCameraSyncPose(runtime, lastCameraSyncPoseRef.current, data, latest.onCameraFocalLengthSync)
       }
       runtime.pendingRenderedDataset = data
-      requestViewportRender(runtime)
+      runtime.frame.request()
       scheduleCameraSyncPose()
     })
   }, [data, scheduleCameraSyncPose])
@@ -1197,7 +1050,7 @@ function CityViewport({
     const runtime = runtimeRef.current
     if (!runtime) return
     rebuildObjectExtents(runtime, showObjectExtents ? data : null, theme)
-    requestViewportRender(runtime)
+    runtime.frame.request()
     return () => clearTransientGroup(runtime.objectExtentGroup)
   }, [data, geometryChange, showObjectExtents, theme])
 
@@ -1207,7 +1060,7 @@ function CityViewport({
     for (const lines of runtime.objectExtentGroup.children) {
       lines.visible = !isolateSelectedFeature || !selectedFeatureId || lines.userData.featureId === selectedFeatureId
     }
-    requestViewportRender(runtime)
+    runtime.frame.request()
   }, [data, geometryChange, showObjectExtents, isolateSelectedFeature, selectedFeatureId, theme])
 
   useEffect(() => {
@@ -1220,8 +1073,8 @@ function CityViewport({
     }
 
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
-    if (!runtime || !currentData) {
+    const latest = latestPropsRef.current
+    if (!runtime || !latest.data) {
       return
     }
 
@@ -1229,10 +1082,10 @@ function CityViewport({
     applyCameraSyncPose(
       runtime,
       cameraRestoreRequest.pose,
-      currentData,
-      onCameraFocalLengthSyncRef.current,
+      latest.data,
+      latest.onCameraFocalLengthSync,
     )
-    requestViewportRender(runtime)
+    runtime.frame.request()
     scheduleCameraSyncPose()
   }, [cameraRestoreRequest, scheduleCameraSyncPose])
 
@@ -1243,12 +1096,13 @@ function CityViewport({
     }
 
     rebuildMeasurementOverlay(runtime, data, measurementPoints, theme)
-    requestViewportRender(runtime)
+    runtime.frame.request()
   }, [data, measurementPoints, theme])
 
   useEffect(() => {
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
+    const latest = latestPropsRef.current
+    const currentData = latest.data
     if (!runtime || !currentData) {
       return
     }
@@ -1261,110 +1115,102 @@ function CityViewport({
     previousGeometryDisplayModeRef.current = geometryDisplayMode
 
     if (displayModeChanged) {
-      rebuildScene(runtime, currentData, selectionRef.current)
-      rebuildAnnotations(runtime)
+      rebuildScene(runtime, currentData, latest)
       syncSelection(
         runtime,
         currentData,
-        selectionRef.current,
-        hideOccludedEditEdgesRef.current,
-        isolateSelectedFeatureRef.current,
-        showVertexGizmoRef.current,
+        latest,
+        latest.hideOccludedEditEdges,
+        latest.isolateSelectedFeature,
+        latest.showVertexGizmo,
       )
     } else {
-      const selection = selectionRef.current
       const changedFeatureId = geometryChange?.featureId
       if (changedFeatureId) {
         const feature = currentData.features.find((candidate) => candidate.id === changedFeatureId)
         if (feature) {
-          runtime.featureDrafts.set(feature.id, cloneFeatureVertices(feature))
-          rebuildFeatureGeometry(runtime, currentData, feature.id, selection)
+          runtime.featureDrafts.set(feature.id, unpackVertices(feature.vertices))
+          rebuildFeatureGeometry(runtime, currentData, feature.id, latest)
         }
       }
       syncSelectionDelta(
         runtime,
         currentData,
-        selection,
-        selection,
-        hideOccludedEditEdgesRef.current,
-        isolateSelectedFeatureRef.current,
-        isolateSelectedFeatureRef.current,
-        showVertexGizmoRef.current,
+        latest,
+        latest,
+        latest.hideOccludedEditEdges,
+        latest.isolateSelectedFeature,
+        latest.isolateSelectedFeature,
+        latest.showVertexGizmo,
       )
     }
 
-    previousSelectionRef.current = selectionRef.current
-    previousIsolateSelectedFeatureRef.current = isolateSelectedFeatureRef.current
-    requestViewportRender(runtime)
+    previousSelectionRef.current = pickViewSelection(latest)
+    previousIsolateSelectedFeatureRef.current = latest.isolateSelectedFeature
+    runtime.frame.request()
   }, [geometryChange, geometryDisplayMode])
 
   useEffect(() => {
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
+    const latest = latestPropsRef.current
+    const currentData = latest.data
     if (!runtime || !currentData) {
       return
     }
 
-    const selection = selectionRef.current
     const previousSelection = previousSelectionRef.current
     const previousIsolateSelectedFeature = previousIsolateSelectedFeatureRef.current
-    const editDisplaySetChanged = previousSelection.editMode !== selection.editMode || (
-      selection.editMode && (
-        previousSelection.selectedFeatureId !== selection.selectedFeatureId ||
-        previousSelection.activeObjectId !== selection.activeObjectId ||
-        previousSelection.activeGeometryIndex !== selection.activeGeometryIndex
+    const editDisplaySetChanged = previousSelection.editMode !== latest.editMode || (
+      latest.editMode && (
+        previousSelection.selectedFeatureId !== latest.selectedFeatureId ||
+        previousSelection.activeObjectId !== latest.activeObjectId ||
+        previousSelection.activeGeometryIndex !== latest.activeGeometryIndex
       )
     )
 
     if (editDisplaySetChanged) {
-      rebuildScene(runtime, currentData, selection)
-      rebuildAnnotations(runtime)
+      rebuildScene(runtime, currentData, latest)
       syncSelection(
         runtime,
         currentData,
-        selection,
-        hideOccludedEditEdgesRef.current,
-        isolateSelectedFeatureRef.current,
-        showVertexGizmoRef.current,
+        latest,
+        latest.hideOccludedEditEdges,
+        latest.isolateSelectedFeature,
+        latest.showVertexGizmo,
       )
-      requestViewportRender(runtime)
-      previousSelectionRef.current = selection
-      previousIsolateSelectedFeatureRef.current = isolateSelectedFeatureRef.current
-      return
+    } else {
+      syncSelectionDelta(
+        runtime,
+        currentData,
+        previousSelection,
+        latest,
+        latest.hideOccludedEditEdges,
+        previousIsolateSelectedFeature,
+        latest.isolateSelectedFeature,
+        latest.showVertexGizmo,
+      )
     }
-
-    syncSelectionDelta(
-      runtime,
-      currentData,
-      previousSelection,
-      selection,
-      hideOccludedEditEdgesRef.current,
-      previousIsolateSelectedFeature,
-      isolateSelectedFeatureRef.current,
-      showVertexGizmoRef.current,
-    )
-    requestViewportRender(runtime)
-    previousSelectionRef.current = selection
-    previousIsolateSelectedFeatureRef.current = isolateSelectedFeatureRef.current
+    runtime.frame.request()
+    previousSelectionRef.current = pickViewSelection(latest)
+    previousIsolateSelectedFeatureRef.current = latest.isolateSelectedFeature
   }, [selectedFeatureId, activeObjectId, activeGeometryIndex, editMode, selectedFaceIndex, selectedFaceRingIndex, selectedVertexIndex, hideOccludedEditEdges, isolateSelectedFeature, showVertexGizmo])
 
   useEffect(() => {
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
+    const latest = latestPropsRef.current
+    const currentData = latest.data
     if (!runtime || !currentData || !focusTarget) {
       return
     }
 
     if (focusTarget.kind === 'location') {
-      const center = new THREE.Vector3(
+      panArcballToCenter(runtime, new THREE.Vector3(
         focusTarget.location[0] - currentData.center[0],
         focusTarget.location[1] - currentData.center[1],
         focusTarget.location[2] - currentData.center[2],
-      )
-      const cameraOffset = runtime.camera.position.clone().sub(getArcballCenter(runtime.arcball))
-      setArcballPose(runtime, center, center.clone().add(cameraOffset))
+      ))
     } else if (focusTarget.kind === 'error') {
-      centerViewOnValidationError(runtime, currentData, focusTarget, selectionRef.current)
+      centerViewOnValidationError(runtime, currentData, focusTarget, latest)
     } else if (focusTarget.kind === 'vertex') {
       centerViewOnVertex(runtime, currentData, focusTarget)
     } else {
@@ -1376,7 +1222,7 @@ function CityViewport({
       centerViewOnFeature(runtime, currentData, feature)
     }
 
-    requestViewportRender(runtime)
+    runtime.frame.request()
     scheduleCameraSyncPose()
   }, [focusRevision, focusTarget, scheduleCameraSyncPose])
 
@@ -1389,51 +1235,50 @@ function CityViewport({
     runtime.theme = theme
     applyViewportTheme(runtime, theme)
 
-    const currentData = dataRef.current
-    if (currentData) {
+    const latest = latestPropsRef.current
+    if (latest.data) {
       syncSelection(
         runtime,
-        currentData,
-        selectionRef.current,
-        hideOccludedEditEdgesRef.current,
-        isolateSelectedFeatureRef.current,
-        showVertexGizmoRef.current,
+        latest.data,
+        latest,
+        latest.hideOccludedEditEdges,
+        latest.isolateSelectedFeature,
+        latest.showVertexGizmo,
       )
     }
-    requestViewportRender(runtime)
+    runtime.frame.request()
   }, [theme])
 
   useEffect(() => {
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
+    const latest = latestPropsRef.current
+    const currentData = latest.data
     if (!runtime) {
       return
     }
 
     if (appearanceMode === 'normal') {
       runtime.normalColorUniforms.enabled.value = 1
-      requestViewportRender(runtime)
+      runtime.frame.request()
       return
     }
 
     runtime.normalColorUniforms.enabled.value = 0
     const previousAppearanceMode = runtime.appearanceMode
     if (previousAppearanceMode === appearanceMode) {
-      requestViewportRender(runtime)
+      runtime.frame.request()
       return
     }
 
     runtime.appearanceMode = appearanceMode
-    syncRuntimeAttributeColor(runtime, attributeColorRef.current)
+    syncRuntimeAttributeColor(runtime, latest.attributeColor)
 
     if (currentData) {
-      const selection = selectionRef.current
       const semanticModeChanged = previousAppearanceMode === 'semantic' || appearanceMode === 'semantic'
       const needsRebuild = semanticModeChanged &&
-        shouldRebuildForSemanticModeToggle(runtime, currentData, selection, appearanceMode === 'semantic')
+        shouldRebuildForSemanticModeToggle(runtime, currentData, latest, appearanceMode === 'semantic')
       if (needsRebuild) {
-        rebuildScene(runtime, currentData, selection)
-        rebuildAnnotations(runtime)
+        rebuildScene(runtime, currentData, latest)
       } else {
         syncSemanticSurfaceSharedUniforms(runtime, currentData)
         syncBatchMaterials(runtime)
@@ -1441,52 +1286,52 @@ function CityViewport({
       syncSelection(
         runtime,
         currentData,
-        selection,
-        hideOccludedEditEdgesRef.current,
-        isolateSelectedFeatureRef.current,
-        showVertexGizmoRef.current,
+        latest,
+        latest.hideOccludedEditEdges,
+        latest.isolateSelectedFeature,
+        latest.showVertexGizmo,
       )
     }
 
-    requestViewportRender(runtime)
+    runtime.frame.request()
   }, [appearanceMode])
 
   useEffect(() => {
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
+    const latest = latestPropsRef.current
     if (!runtime) {
       return
     }
 
     const { batchColorsChanged } = syncRuntimeAttributeColor(runtime, attributeColor)
-    if (currentData && batchColorsChanged) {
+    if (latest.data && batchColorsChanged) {
       applyBatchSelectionAppearance(
         runtime,
-        selectionRef.current,
-        isolateSelectedFeatureRef.current,
+        latest,
+        latest.isolateSelectedFeature,
         runtime.batchedObjectsByRenderKey.values(),
       )
     }
-    requestViewportRender(runtime)
+    runtime.frame.request()
   }, [attributeColor])
 
   useImperativeHandle(ref, () => ({
     previewColorDomain(domain) {
       const runtime = runtimeRef.current
-      if (runtime && previewColorDomain(runtime, domain)) requestViewportRender(runtime)
+      if (runtime && previewColorDomain(runtime, domain)) runtime.frame.request()
     },
   }), [])
 
   useEffect(() => {
     const runtime = runtimeRef.current
-    const currentData = dataRef.current
+    const currentData = latestPropsRef.current.data
     if (!runtime || !currentData) {
       return
     }
 
     fitCameraToDataset(runtime, currentData)
     fittedDatasetKeyRef.current = getDatasetViewKey(currentData)
-    requestViewportRender(runtime)
+    runtime.frame.request()
     scheduleCameraSyncPose()
   }, [viewportResetRevision, scheduleCameraSyncPose])
 
@@ -1502,7 +1347,7 @@ function CityViewport({
     }
 
     setTopDownCameraView(runtime)
-    requestViewportRender(runtime)
+    runtime.frame.request()
     scheduleCameraSyncPose()
   }, [topDownViewRevision, scheduleCameraSyncPose])
 
@@ -1513,16 +1358,16 @@ function CityViewport({
     }
 
     if (isOrthographicCameraValue(cameraFocalLength)) {
-      if (isPerspectiveCamera(runtime.camera)) {
+      if (runtime.camera instanceof THREE.PerspectiveCamera) {
         switchToOrthographicCamera(runtime)
       }
-    } else if (isOrthographicCamera(runtime.camera)) {
+    } else if (runtime.camera instanceof THREE.OrthographicCamera) {
       switchToPerspectiveCamera(runtime, cameraFocalLength)
     } else {
       updatePerspectiveFocalLength(runtime, cameraFocalLength)
     }
 
-    requestViewportRender(runtime)
+    runtime.frame.request()
     scheduleCameraSyncPose()
   }, [cameraFocalLength, scheduleCameraSyncPose])
 
@@ -1561,10 +1406,6 @@ function resolveDisplayedObjectGeometries(
   return resolveObjectGeometries(object, selection.geometryDisplayMode)
 }
 
-function cloneFeatureVertices(feature: ViewerFeature) {
-  return unpackVertices(feature.vertices)
-}
-
 function getRenderableFeatureVertices(runtime: Runtime, feature: ViewerFeature) {
   return runtime.featureDrafts.get(feature.id) ?? feature.vertices
 }
@@ -1572,7 +1413,7 @@ function getRenderableFeatureVertices(runtime: Runtime, feature: ViewerFeature) 
 function ensureFeatureDraft(runtime: Runtime, feature: ViewerFeature) {
   let draftVertices = runtime.featureDrafts.get(feature.id)
   if (!draftVertices) {
-    draftVertices = cloneFeatureVertices(feature)
+    draftVertices = unpackVertices(feature.vertices)
     runtime.featureDrafts.set(feature.id, draftVertices)
   }
   return draftVertices
@@ -1610,11 +1451,6 @@ function shouldRebuildForSemanticModeToggle(
   }
 
   return false
-}
-
-function rebuildAnnotations(runtime: Runtime) {
-  clearTransientGroup(runtime.annotationGroup)
-  runtime.annotationVertexMarkers = []
 }
 
 function rebuildMeasurementOverlay(
@@ -1695,8 +1531,6 @@ function syncSelectionDelta(
   isolateSelectedFeature: boolean,
   showVertexGizmo: boolean,
 ) {
-  syncSelectionOutlineProxy(runtime, data, selection)
-  syncSelectionTintUniforms(runtime, selection)
   const previousIsolateActive = previousIsolateSelectedFeature && previousSelection.selectedFeatureId != null
   const isolateActive = isolateSelectedFeature && selection.selectedFeatureId != null
 
@@ -1705,6 +1539,8 @@ function syncSelectionDelta(
     return
   }
 
+  syncSelectionOutlineProxy(runtime, data, selection)
+  syncSelectionTintUniforms(runtime, selection)
   applySelectionAppearance(
     runtime,
     selection,
@@ -1918,7 +1754,7 @@ function renderSelectionOutline(runtime: Runtime) {
   const effectMaterial = runtime.selectionOutlineEffectQuad.material as SelectionOutlineEffectMaterial
   effectMaterial.map = readTarget.texture
   effectMaterial.thickness = outlineTargetThickness
-  effectMaterial.color.set(SELECTION_EFFECT_COLORS[runtime.theme].outline)
+  effectMaterial.color.set(SELECTION_OUTLINE_COLOR)
   renderer.setRenderTarget(previousRenderTarget)
   runtime.selectionOutlineEffectQuad.render(renderer)
 
@@ -2040,7 +1876,7 @@ function applyMeshSelectionAppearance(
         mat.userData.isSemantic || mat.userData.isSemanticBase
           ? SEMANTIC_SELECTION_TINT_STRENGTH
           : SELECTION_TINT_STRENGTH
-      mat.color.lerp(new THREE.Color(SELECTION_TINT_COLOR), tintStrength)
+      mat.color.lerp(SELECTION_TINT_THREE_COLOR, tintStrength)
       mat.emissive.set(SELECTION_TINT_COLOR)
       mat.emissiveIntensity = Math.max(
         mat.emissiveIntensity,
@@ -2082,7 +1918,7 @@ function applyBatchSelectionAppearance(
     if (tintWholeObject) {
       record.batch.setColorAt(
         record.instanceId,
-        color.lerp(new THREE.Color(SELECTION_TINT_COLOR), runtime.appearanceMode === 'semantic' ? 0.5 : 0.22),
+        color.lerp(SELECTION_TINT_THREE_COLOR, runtime.appearanceMode === 'semantic' ? 0.5 : 0.22),
       )
     }
   }
@@ -2266,185 +2102,114 @@ function rebuildEditWireframe(
       vertexEdge: new THREE.Color(palette.editVertexEdge),
     },
   )
-  ensureEditWireframeObjects(runtime)
+  const wireframes = ensureEditWireframeObjects(runtime)
+  const baseMaterial = wireframes.base.material as LineMaterial
+  baseMaterial.depthTest = hideOccludedEditEdges
+  baseMaterial.needsUpdate = true
 
-  const baseMaterial = runtime.editBaseEdges?.material as LineMaterial | undefined
-  if (baseMaterial) {
-    baseMaterial.depthTest = hideOccludedEditEdges
-    baseMaterial.needsUpdate = true
-  }
+  const highlightMaterial = wireframes.highlight.material as LineMaterial
+  highlightMaterial.depthTest = selection.selectedFaceIndex == null ? hideOccludedEditEdges : false
+  highlightMaterial.needsUpdate = true
 
-  const highlightMaterial = runtime.editHighlightEdges?.material as LineMaterial | undefined
-  if (highlightMaterial) {
-    highlightMaterial.depthTest = selection.selectedFaceIndex == null ? hideOccludedEditEdges : false
-    highlightMaterial.needsUpdate = true
-  }
+  const activeRingMaterial = wireframes.activeRing.material as LineMaterial
+  activeRingMaterial.depthTest = false
+  activeRingMaterial.needsUpdate = true
 
-  const activeRingMaterial = runtime.editActiveRingEdges?.material as LineMaterial | undefined
-  if (activeRingMaterial) {
-    activeRingMaterial.depthTest = false
-    activeRingMaterial.needsUpdate = true
-  }
-
-  setEditWireframeGeometry(runtime.editBaseEdges, edgeSegments.base)
-  setEditWireframeGeometry(runtime.editHighlightEdges, edgeSegments.highlight)
-  setEditWireframeGeometry(runtime.editActiveRingEdges, edgeSegments.activeRing)
-  setEditWireframeGeometry(runtime.editVertexEdges, edgeSegments.vertexEdge, edgeSegments.vertexEdgeInstanceColors)
+  setEditWireframeGeometry(wireframes.base, edgeSegments.base)
+  setEditWireframeGeometry(wireframes.highlight, edgeSegments.highlight)
+  setEditWireframeGeometry(wireframes.activeRing, edgeSegments.activeRing)
+  setEditWireframeGeometry(wireframes.vertexEdge, edgeSegments.vertexEdge, edgeSegments.vertexEdgeInstanceColors)
   setEditWireframeGeometry(
-    runtime.editHighlightVertexEdges,
+    wireframes.highlightVertexEdge,
     edgeSegments.highlightVertexEdge,
     edgeSegments.highlightVertexEdgeInstanceColors,
   )
   setEditWireframeGeometry(
-    runtime.editActiveRingVertexEdges,
+    wireframes.activeRingVertexEdge,
     edgeSegments.activeRingVertexEdge,
     edgeSegments.activeRingVertexEdgeInstanceColors,
   )
 }
 
-function ensureEditWireframeObjects(runtime: Runtime) {
-  if (!runtime.editBaseEdges) {
-    const palette = getViewportPalette(runtime.theme)
-    const edgeMaterial = new LineMaterial({
-      color: palette.editBaseEdge,
-      transparent: true,
-      opacity: palette.editBaseOpacity,
-      depthTest: true,
-      depthWrite: false,
-      linewidth: 2.2,
-    })
-    const edgeLines = new LineSegments2(new LineSegmentsGeometry(), edgeMaterial)
-    edgeLines.renderOrder = 20
-    edgeLines.visible = false
-    runtime.edgeGroup.add(edgeLines)
-    runtime.editBaseEdges = edgeLines
-  }
+const EDIT_WIREFRAME_SPECS: ReadonlyArray<{
+  key: EditWireframeKey
+  linewidth: number
+  renderOrder: number
+  depthTest: boolean
+  vertexColors: boolean
+}> = [
+  { key: 'base', linewidth: 2.2, renderOrder: 20, depthTest: true, vertexColors: false },
+  { key: 'highlight', linewidth: 3.4, renderOrder: 21, depthTest: true, vertexColors: false },
+  { key: 'activeRing', linewidth: 3.8, renderOrder: 22, depthTest: false, vertexColors: false },
+  { key: 'vertexEdge', linewidth: 2.2, renderOrder: 23, depthTest: false, vertexColors: true },
+  { key: 'highlightVertexEdge', linewidth: 3.4, renderOrder: 24, depthTest: false, vertexColors: true },
+  { key: 'activeRingVertexEdge', linewidth: 3.8, renderOrder: 25, depthTest: false, vertexColors: true },
+]
 
-  if (!runtime.editHighlightEdges) {
-    const palette = getViewportPalette(runtime.theme)
-    const highlightMaterial = new LineMaterial({
-      color: palette.editHighlightEdge,
-      transparent: true,
-      opacity: palette.editHighlightOpacity,
-      depthTest: true,
-      depthWrite: false,
-      linewidth: 3.4,
-    })
-    const highlightLines = new LineSegments2(new LineSegmentsGeometry(), highlightMaterial)
-    highlightLines.renderOrder = 21
-    highlightLines.visible = false
-    runtime.edgeGroup.add(highlightLines)
-    runtime.editHighlightEdges = highlightLines
-  }
-
-  if (!runtime.editActiveRingEdges) {
-    const palette = getViewportPalette(runtime.theme)
-    const activeRingMaterial = new LineMaterial({
-      color: palette.editActiveRingEdge,
-      transparent: true,
-      opacity: palette.editActiveRingOpacity,
-      depthTest: false,
-      depthWrite: false,
-      linewidth: 3.8,
-    })
-    const activeRingLines = new LineSegments2(new LineSegmentsGeometry(), activeRingMaterial)
-    activeRingLines.renderOrder = 22
-    activeRingLines.visible = false
-    runtime.edgeGroup.add(activeRingLines)
-    runtime.editActiveRingEdges = activeRingLines
-  }
-
-  if (!runtime.editVertexEdges) {
-    const palette = getViewportPalette(runtime.theme)
-    const vertexEdgeMaterial = new LineMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      transparent: true,
-      opacity: palette.editVertexEdgeOpacity,
-      depthTest: false,
-      depthWrite: false,
-      linewidth: 2.2,
-    })
-    const vertexEdgeLines = new LineSegments2(new LineSegmentsGeometry(), vertexEdgeMaterial)
-    vertexEdgeLines.renderOrder = 23
-    vertexEdgeLines.visible = false
-    runtime.edgeGroup.add(vertexEdgeLines)
-    runtime.editVertexEdges = vertexEdgeLines
-  }
-
-  if (!runtime.editHighlightVertexEdges) {
-    const palette = getViewportPalette(runtime.theme)
-    const highlightVertexEdgeMaterial = new LineMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      transparent: true,
-      opacity: palette.editVertexEdgeOpacity,
-      depthTest: false,
-      depthWrite: false,
-      linewidth: 3.4,
-    })
-    const highlightVertexEdgeLines = new LineSegments2(new LineSegmentsGeometry(), highlightVertexEdgeMaterial)
-    highlightVertexEdgeLines.renderOrder = 24
-    highlightVertexEdgeLines.visible = false
-    runtime.edgeGroup.add(highlightVertexEdgeLines)
-    runtime.editHighlightVertexEdges = highlightVertexEdgeLines
-  }
-
-  if (!runtime.editActiveRingVertexEdges) {
-    const palette = getViewportPalette(runtime.theme)
-    const activeRingVertexEdgeMaterial = new LineMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      transparent: true,
-      opacity: palette.editVertexEdgeOpacity,
-      depthTest: false,
-      depthWrite: false,
-      linewidth: 3.8,
-    })
-    const activeRingVertexEdgeLines = new LineSegments2(new LineSegmentsGeometry(), activeRingVertexEdgeMaterial)
-    activeRingVertexEdgeLines.renderOrder = 25
-    activeRingVertexEdgeLines.visible = false
-    runtime.edgeGroup.add(activeRingVertexEdgeLines)
-    runtime.editActiveRingVertexEdges = activeRingVertexEdgeLines
+function ensureEditWireframeObjects(runtime: Runtime): Record<EditWireframeKey, LineSegments2> {
+  if (!runtime.editWireframes) {
+    const wireframes = {} as Record<EditWireframeKey, LineSegments2>
+    for (const spec of EDIT_WIREFRAME_SPECS) {
+      const material = new LineMaterial({
+        color: 0xffffff,
+        vertexColors: spec.vertexColors,
+        transparent: true,
+        depthTest: spec.depthTest,
+        depthWrite: false,
+        linewidth: spec.linewidth,
+      })
+      const lines = new LineSegments2(new LineSegmentsGeometry(), material)
+      lines.renderOrder = spec.renderOrder
+      lines.visible = false
+      runtime.edgeGroup.add(lines)
+      wireframes[spec.key] = lines
+    }
+    runtime.editWireframes = wireframes
+    syncEditWireframeTheme(runtime, getViewportPalette(runtime.theme))
   }
 
   updateEditWireframeResolution(runtime)
+  return runtime.editWireframes
 }
 
-function updateEditWireframeResolution(runtime: Runtime) {
-  const width = runtime.renderer.domElement.clientWidth
-  const height = runtime.renderer.domElement.clientHeight
-
-  if (runtime.editBaseEdges) {
-    ;(runtime.editBaseEdges.material as LineMaterial).resolution.set(width, height)
-  }
-
-  if (runtime.editHighlightEdges) {
-    ;(runtime.editHighlightEdges.material as LineMaterial).resolution.set(width, height)
-  }
-
-  if (runtime.editActiveRingEdges) {
-    ;(runtime.editActiveRingEdges.material as LineMaterial).resolution.set(width, height)
-  }
-
-  if (runtime.editVertexEdges) {
-    ;(runtime.editVertexEdges.material as LineMaterial).resolution.set(width, height)
-  }
-
-  if (runtime.editHighlightVertexEdges) {
-    ;(runtime.editHighlightVertexEdges.material as LineMaterial).resolution.set(width, height)
-  }
-
-  if (runtime.editActiveRingVertexEdges) {
-    ;(runtime.editActiveRingVertexEdges.material as LineMaterial).resolution.set(width, height)
-  }
-}
-
-function setEditWireframeGeometry(line: LineSegments2 | null, positions: number[], instanceColors?: number[]) {
-  if (!line) {
+function syncEditWireframeTheme(runtime: Runtime, palette: ReturnType<typeof getViewportPalette>) {
+  if (!runtime.editWireframes) {
     return
   }
 
+  const themeByKey: Record<EditWireframeKey, { color?: string; opacity: number }> = {
+    base: { color: palette.editBaseEdge, opacity: palette.editBaseOpacity },
+    highlight: { color: palette.editHighlightEdge, opacity: palette.editHighlightOpacity },
+    activeRing: { color: palette.editActiveRingEdge, opacity: palette.editActiveRingOpacity },
+    vertexEdge: { opacity: palette.editVertexEdgeOpacity },
+    highlightVertexEdge: { opacity: palette.editVertexEdgeOpacity },
+    activeRingVertexEdge: { opacity: palette.editVertexEdgeOpacity },
+  }
+
+  for (const [key, lines] of Object.entries(runtime.editWireframes) as Array<[EditWireframeKey, LineSegments2]>) {
+    const material = lines.material as LineMaterial
+    const entry = themeByKey[key]
+    if (entry.color) {
+      material.color.set(entry.color)
+    }
+    material.opacity = entry.opacity
+    material.needsUpdate = true
+  }
+}
+
+function updateEditWireframeResolution(runtime: Runtime) {
+  if (!runtime.editWireframes) {
+    return
+  }
+
+  const width = runtime.renderer.domElement.clientWidth
+  const height = runtime.renderer.domElement.clientHeight
+  for (const lines of Object.values(runtime.editWireframes)) {
+    ;(lines.material as LineMaterial).resolution.set(width, height)
+  }
+}
+
+function setEditWireframeGeometry(line: LineSegments2, positions: number[], instanceColors?: number[]) {
   const nextGeometry = new LineSegmentsGeometry()
   if (positions.length > 0) {
     nextGeometry.setPositions(positions)
@@ -2461,28 +2226,12 @@ function setEditWireframeGeometry(line: LineSegments2 | null, positions: number[
 }
 
 function hideEditWireframe(runtime: Runtime) {
-  if (runtime.editBaseEdges) {
-    runtime.editBaseEdges.visible = false
+  if (!runtime.editWireframes) {
+    return
   }
 
-  if (runtime.editHighlightEdges) {
-    runtime.editHighlightEdges.visible = false
-  }
-
-  if (runtime.editActiveRingEdges) {
-    runtime.editActiveRingEdges.visible = false
-  }
-
-  if (runtime.editVertexEdges) {
-    runtime.editVertexEdges.visible = false
-  }
-
-  if (runtime.editHighlightVertexEdges) {
-    runtime.editHighlightVertexEdges.visible = false
-  }
-
-  if (runtime.editActiveRingVertexEdges) {
-    runtime.editActiveRingVertexEdges.visible = false
+  for (const lines of Object.values(runtime.editWireframes)) {
+    lines.visible = false
   }
 }
 
@@ -2609,24 +2358,12 @@ function clearEditPointOverlays(runtime: Runtime) {
   }
 }
 
-function requestViewportRender(runtime: Runtime) {
-  runtime.frame.request()
-}
-
 function drawViewport(runtime: Runtime) {
   updateCameraClipping(runtime)
   runtime.lighting.syncCamera(runtime.camera)
   runtime.renderer.clear(true, true, true)
   runtime.renderer.render(runtime.scene, runtime.camera)
   renderSelectionOutline(runtime)
-}
-
-function reportViewportCenter(
-  runtime: Runtime,
-  data: ViewerDataset | null,
-  onViewportCenterChange: (center: Vec3 | null) => void,
-) {
-  onViewportCenterChange(getViewportCenter(runtime, data))
 }
 
 function getViewportCenter(runtime: Runtime, data: ViewerDataset | null): Vec3 | null {
@@ -2745,10 +2482,7 @@ function buildEdgeSegments(
 }
 
 function fitCameraToDataset(runtime: Runtime, data: ViewerDataset) {
-  const sizeX = data.extent[3] - data.extent[0]
-  const sizeY = data.extent[4] - data.extent[1]
-  const sizeZ = data.extent[5] - data.extent[2]
-  const size = Math.max(sizeX, sizeY, sizeZ)
+  const size = extentMaxDimension(data.extent)
   const focusPoint = new THREE.Vector3(0, 0, size * 0.15)
   const direction = new THREE.Vector3(0.75, -1.35, 0.85).normalize()
   runtime.arcball.minDistance = Math.max(size * 0.000002, 0.001)
@@ -2762,13 +2496,9 @@ function centerViewOnFeature(
   data: ViewerDataset,
   feature: ViewerFeature,
 ) {
-  const extent = feature.extent
-  const center = localCenterFromExtent(extent, data.center)
+  const center = localCenterFromExtent(feature.extent, data.center)
   const direction = getCurrentViewDirection(runtime)
-  const sizeX = extent[3] - extent[0]
-  const sizeY = extent[4] - extent[1]
-  const sizeZ = extent[5] - extent[2]
-  const featureSize = Math.max(sizeX, sizeY, sizeZ)
+  const featureSize = extentMaxDimension(feature.extent)
   const baseDistance = Math.max(featureSize * 2.4, runtime.sceneScale * 0.06, 8)
   setCameraViewForBaseDistance(runtime, center, direction, baseDistance)
 }
@@ -2788,15 +2518,11 @@ function centerViewOnVertex(
     return
   }
 
-  const center = new THREE.Vector3(
+  panArcballToCenter(runtime, new THREE.Vector3(
     vertex[0] - data.center[0],
     vertex[1] - data.center[1],
     vertex[2] - data.center[2],
-  )
-  const currentCenter = getArcballCenter(runtime.arcball).clone()
-  const cameraOffset = runtime.camera.position.clone().sub(currentCenter)
-  const nextPosition = center.clone().add(cameraOffset)
-  setArcballPose(runtime, center, nextPosition)
+  ))
 }
 
 function centerViewOnValidationError(
@@ -2839,7 +2565,7 @@ function centerViewOnValidationError(
 
   if (faceExtent) {
     if (preserveCameraOffset) {
-      centerViewOnExtentPreservingOffset(runtime, data, faceExtent)
+      panArcballToCenter(runtime, localCenterFromExtent(faceExtent, data.center))
     } else {
       centerViewOnExtent(runtime, data, faceExtent, Math.max(objectSize * 0.35, runtime.sceneScale * 0.015, 3))
     }
@@ -2852,11 +2578,8 @@ function centerViewOnValidationError(
       focusTarget.location[1] - data.center[1],
       focusTarget.location[2] - data.center[2],
     )
-    const nextPosition = preserveCameraOffset
-      ? center.clone().add(runtime.camera.position.clone().sub(getArcballCenter(runtime.arcball).clone()))
-      : null
-    if (nextPosition) {
-      setArcballPose(runtime, center, nextPosition)
+    if (preserveCameraOffset) {
+      panArcballToCenter(runtime, center)
     } else {
       setCameraViewForBaseDistance(
         runtime,
@@ -2870,7 +2593,7 @@ function centerViewOnValidationError(
 
   if (objectExtent) {
     if (preserveCameraOffset) {
-      centerViewOnExtentPreservingOffset(runtime, data, objectExtent)
+      panArcballToCenter(runtime, localCenterFromExtent(objectExtent, data.center))
     } else {
       centerViewOnExtent(runtime, data, objectExtent, Math.max(objectSize * 0.35, runtime.sceneScale * 0.015, 3))
     }
@@ -2888,24 +2611,13 @@ function centerViewOnExtent(
 ) {
   const center = localCenterFromExtent(extent, data.center)
   const direction = getCurrentViewDirection(runtime)
-  const sizeX = extent[3] - extent[0]
-  const sizeY = extent[4] - extent[1]
-  const sizeZ = extent[5] - extent[2]
-  const targetSize = Math.max(sizeX, sizeY, sizeZ)
-  const baseDistance = Math.max(targetSize * 4.2, minimumDistance)
+  const baseDistance = Math.max(extentMaxDimension(extent) * 4.2, minimumDistance)
   setCameraViewForBaseDistance(runtime, center, direction, baseDistance)
 }
 
-function centerViewOnExtentPreservingOffset(
-  runtime: Runtime,
-  data: ViewerDataset,
-  extent: ViewerFeature['extent'],
-) {
-  const center = localCenterFromExtent(extent, data.center)
-  const currentCenter = getArcballCenter(runtime.arcball).clone()
-  const cameraOffset = runtime.camera.position.clone().sub(currentCenter)
-  const nextPosition = center.clone().add(cameraOffset)
-  setArcballPose(runtime, center, nextPosition)
+function panArcballToCenter(runtime: Runtime, center: THREE.Vector3) {
+  const cameraOffset = runtime.camera.position.clone().sub(getArcballCenter(runtime.arcball))
+  setArcballPose(runtime, center, center.clone().add(cameraOffset))
 }
 
 function syncSelectionTintUniforms(runtime: Runtime, selection: ViewSelection) {
@@ -2928,57 +2640,18 @@ function applyViewportTheme(runtime: Runtime, theme: Theme) {
 
   if (runtime.scene.fog instanceof THREE.FogExp2) {
     runtime.scene.fog.color.set(palette.fog)
-    runtime.scene.fog.density = palette.fogDensity
+    runtime.scene.fog.density = VIEWPORT_FOG_DENSITY
   }
 
   runtime.lighting.applyPalette(palette)
   runtime.renderer.toneMappingExposure = palette.exposure
-
-  const edgeMaterial = runtime.editBaseEdges?.material as LineMaterial | undefined
-  if (edgeMaterial) {
-    edgeMaterial.color.set(palette.editBaseEdge)
-    edgeMaterial.opacity = palette.editBaseOpacity
-    edgeMaterial.needsUpdate = true
-  }
-
-  const highlightMaterial = runtime.editHighlightEdges?.material as LineMaterial | undefined
-  if (highlightMaterial) {
-    highlightMaterial.color.set(palette.editHighlightEdge)
-    highlightMaterial.opacity = palette.editHighlightOpacity
-    highlightMaterial.needsUpdate = true
-  }
-
-  const activeRingMaterial = runtime.editActiveRingEdges?.material as LineMaterial | undefined
-  if (activeRingMaterial) {
-    activeRingMaterial.color.set(palette.editActiveRingEdge)
-    activeRingMaterial.opacity = palette.editActiveRingOpacity
-    activeRingMaterial.needsUpdate = true
-  }
-
-  const vertexEdgeMaterial = runtime.editVertexEdges?.material as LineMaterial | undefined
-  if (vertexEdgeMaterial) {
-    vertexEdgeMaterial.opacity = palette.editVertexEdgeOpacity
-    vertexEdgeMaterial.needsUpdate = true
-  }
-
-  const highlightVertexEdgeMaterial = runtime.editHighlightVertexEdges?.material as LineMaterial | undefined
-  if (highlightVertexEdgeMaterial) {
-    highlightVertexEdgeMaterial.opacity = palette.editVertexEdgeOpacity
-    highlightVertexEdgeMaterial.needsUpdate = true
-  }
-
-  const activeRingVertexEdgeMaterial = runtime.editActiveRingVertexEdges?.material as LineMaterial | undefined
-  if (activeRingVertexEdgeMaterial) {
-    activeRingVertexEdgeMaterial.opacity = palette.editVertexEdgeOpacity
-    activeRingVertexEdgeMaterial.needsUpdate = true
-  }
+  syncEditWireframeTheme(runtime, palette)
 }
 
 function getViewportPalette(theme: Theme) {
   if (theme === 'light') {
     return {
       fog: '#d9e1e8',
-      fogDensity: VIEWPORT_FOG_DENSITY.light,
       ambient: '#f6f7f9',
       ambientIntensity: 0.82,
       hemisphereSky: '#eef2f5',
@@ -3010,7 +2683,6 @@ function getViewportPalette(theme: Theme) {
 
   return {
     fog: '#061120',
-    fogDensity: VIEWPORT_FOG_DENSITY.dark,
     ambient: '#edf2f7',
     ambientIntensity: 0.62,
     hemisphereSky: '#dfe7ef',
@@ -3054,16 +2726,13 @@ function getPickableObjects(runtime: Runtime) {
   ]
 }
 
-function createCameraSyncClientId() {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-}
-
 function readCameraSyncPose(runtime: Runtime, data: ViewerDataset | null): ViewerCameraPose {
   const camera = runtime.camera
   const target = getArcballCenter(runtime.arcball)
   const worldOffset = data ? vec3ToVector(data.center) : new THREE.Vector3()
+  const isPerspective = camera instanceof THREE.PerspectiveCamera
   return {
-    kind: isPerspectiveCamera(camera) ? 'perspective' : 'orthographic',
+    kind: isPerspective ? 'perspective' : 'orthographic',
     position: vectorToVec3(camera.position.clone().add(worldOffset)),
     quaternion: [
       camera.quaternion.x,
@@ -3073,8 +2742,8 @@ function readCameraSyncPose(runtime: Runtime, data: ViewerDataset | null): Viewe
     ],
     up: vectorToVec3(camera.up),
     target: vectorToVec3(target.clone().add(worldOffset)),
-    focalLength: isPerspectiveCamera(camera) ? camera.getFocalLength() : null,
-    orthographicHalfHeight: isOrthographicCamera(camera) ? getOrthographicHalfHeight(camera) : null,
+    focalLength: isPerspective ? camera.getFocalLength() : null,
+    orthographicHalfHeight: camera instanceof THREE.OrthographicCamera ? getOrthographicHalfHeight(camera) : null,
   }
 }
 
@@ -3086,13 +2755,13 @@ function applyCameraSyncPose(
 ) {
   const currentCamera = runtime.camera
   if (pose.kind === 'orthographic') {
-    if (isPerspectiveCamera(currentCamera)) {
+    if (currentCamera instanceof THREE.PerspectiveCamera) {
       switchToOrthographicCamera(runtime)
       onCameraFocalLengthSync(ORTHOGRAPHIC_CAMERA_VALUE)
     }
   } else {
     const focalLength = pose.focalLength ?? CAMERA_FOCAL_LENGTH_MAX
-    if (isOrthographicCamera(currentCamera)) {
+    if (currentCamera instanceof THREE.OrthographicCamera) {
       switchToPerspectiveCamera(runtime, focalLength)
       onCameraFocalLengthSync(focalLength)
     } else if (Math.abs(currentCamera.getFocalLength() - focalLength) > 1e-6) {
@@ -3101,7 +2770,7 @@ function applyCameraSyncPose(
   }
 
   const camera = runtime.camera
-  if (isPerspectiveCamera(camera)) {
+  if (camera instanceof THREE.PerspectiveCamera) {
     camera.setFocalLength(pose.focalLength ?? CAMERA_FOCAL_LENGTH_MAX)
     camera.updateProjectionMatrix()
   } else if (pose.orthographicHalfHeight != null) {
@@ -3114,39 +2783,8 @@ function applyCameraSyncPose(
   camera.quaternion.set(...pose.quaternion)
   camera.up.copy(vec3ToVector(pose.up))
   syncArcballState(runtime, center)
-  if (isOrthographicCamera(camera)) {
+  if (camera instanceof THREE.OrthographicCamera) {
     updateOrthographicZoomLimits(runtime, Math.max(camera.position.distanceTo(center), 0.000001))
-  }
-}
-
-function parseCameraSyncMessage(value: unknown): CameraSyncMessage | null {
-  if (!value || typeof value !== 'object') {
-    return null
-  }
-
-  const candidate = value as Record<string, unknown>
-  if (
-    (candidate.type !== 'pose' && candidate.type !== 'request-pose') ||
-    typeof candidate.sourceId !== 'string'
-  ) {
-    return null
-  }
-
-  if (candidate.type === 'request-pose') {
-    return {
-      type: 'request-pose',
-      sourceId: candidate.sourceId,
-    }
-  }
-
-  if (!isViewerCameraPose(candidate.pose)) {
-    return null
-  }
-
-  return {
-    type: 'pose',
-    sourceId: candidate.sourceId,
-    pose: candidate.pose,
   }
 }
 
@@ -3188,7 +2826,7 @@ function createOrthographicCamera(aspect: number, halfHeight: number, near: numb
 }
 
 function updateCameraAspect(camera: ViewerCamera, aspect: number) {
-  if (isPerspectiveCamera(camera)) {
+  if (camera instanceof THREE.PerspectiveCamera) {
     camera.aspect = aspect
   } else {
     const halfHeight = Math.max((camera.top - camera.bottom) * 0.5, 0.000001)
@@ -3199,7 +2837,7 @@ function updateCameraAspect(camera: ViewerCamera, aspect: number) {
 }
 
 function updatePerspectiveFocalLength(runtime: Runtime, focalLength: number) {
-  if (!isPerspectiveCamera(runtime.camera)) {
+  if (!(runtime.camera instanceof THREE.PerspectiveCamera)) {
     return
   }
 
@@ -3222,7 +2860,7 @@ function updatePerspectiveFocalLength(runtime: Runtime, focalLength: number) {
 }
 
 function switchToOrthographicCamera(runtime: Runtime) {
-  if (!isPerspectiveCamera(runtime.camera)) {
+  if (!(runtime.camera instanceof THREE.PerspectiveCamera)) {
     return
   }
 
@@ -3243,7 +2881,7 @@ function switchToOrthographicCamera(runtime: Runtime) {
 }
 
 function switchToPerspectiveCamera(runtime: Runtime, focalLength: number) {
-  if (!isOrthographicCamera(runtime.camera)) {
+  if (!(runtime.camera instanceof THREE.OrthographicCamera)) {
     return
   }
 
@@ -3288,11 +2926,11 @@ function setCameraViewForBaseDistance(
   baseDistance: number,
   orientToCenter = false,
 ) {
-  const cameraFov = isPerspectiveCamera(runtime.camera)
+  const cameraFov = runtime.camera instanceof THREE.PerspectiveCamera
     ? runtime.camera.fov
     : focalLengthToVerticalFov(CAMERA_FOCAL_LENGTH_MAX, getCameraAspect(runtime.camera))
 
-  if (isOrthographicCamera(runtime.camera)) {
+  if (runtime.camera instanceof THREE.OrthographicCamera) {
     setOrthographicHalfHeight(
       runtime.camera,
       Math.max(baseDistance * REFERENCE_HALF_FOV_TANGENT, 0.000001),
@@ -3308,7 +2946,7 @@ function setCameraViewForBaseDistance(
   } else {
     setArcballPose(runtime, center, nextPosition)
   }
-  if (isOrthographicCamera(runtime.camera)) {
+  if (runtime.camera instanceof THREE.OrthographicCamera) {
     updateOrthographicZoomLimits(runtime, distance)
   }
 }
@@ -3348,7 +2986,7 @@ function perspectiveDistanceForHalfHeight(camera: THREE.PerspectiveCamera, halfH
 }
 
 function getCameraAspect(camera: ViewerCamera) {
-  if (isPerspectiveCamera(camera)) {
+  if (camera instanceof THREE.PerspectiveCamera) {
     return camera.aspect
   }
 
@@ -3359,14 +2997,6 @@ function getCameraAspect(camera: ViewerCamera) {
 function focalLengthToVerticalFov(focalLength: number, aspect: number) {
   const filmHeight = 35 / Math.max(aspect, 1)
   return THREE.MathUtils.radToDeg(2 * Math.atan(filmHeight / (2 * focalLength)))
-}
-
-function isPerspectiveCamera(camera: ViewerCamera): camera is THREE.PerspectiveCamera {
-  return camera instanceof THREE.PerspectiveCamera
-}
-
-function isOrthographicCamera(camera: ViewerCamera): camera is THREE.OrthographicCamera {
-  return camera instanceof THREE.OrthographicCamera
 }
 
 function getDatasetViewKey(data: ViewerDataset) {
@@ -3561,7 +3191,7 @@ function updateCameraClipping(runtime: Runtime) {
   const distance = Math.max(runtime.camera.position.distanceTo(center), 0.001)
   const sceneScale = Math.max(runtime.sceneScale, 1)
 
-  if (isOrthographicCamera(runtime.camera)) {
+  if (runtime.camera instanceof THREE.OrthographicCamera) {
     const depthBounds = getOrthographicSceneDepthBounds(runtime, center)
     if (depthBounds) {
       const depthSpan = Math.max(depthBounds.far - depthBounds.near, 0)
@@ -3760,16 +3390,9 @@ function disposeSceneContents(runtime: Runtime) {
   clearLayerGeometry(runtime)
 
   clearEditPointOverlays(runtime)
-  clearTransientGroup(runtime.annotationGroup)
-  runtime.annotationVertexMarkers = []
 
   clearTransientGroup(runtime.edgeGroup)
-  runtime.editBaseEdges = null
-  runtime.editHighlightEdges = null
-  runtime.editActiveRingEdges = null
-  runtime.editVertexEdges = null
-  runtime.editHighlightVertexEdges = null
-  runtime.editActiveRingVertexEdges = null
+  runtime.editWireframes = null
 }
 
 
