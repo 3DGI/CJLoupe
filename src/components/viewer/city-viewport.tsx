@@ -1,4 +1,3 @@
-import { editGeometryDisplayChanged } from '@/features/editing/geometry-display'
 import { createFrameScheduler } from '@/features/viewer/frame-scheduler'
 import { vertexAt, polygonAt, unpackVertices } from 'vimoc/cityjson-core/buffers'
 import type { VertexInput, IndexArray, PolygonInput } from 'vimoc/cityjson-core/types'
@@ -33,8 +32,8 @@ import {
   resolveObjectGeometries,
   resolveObjectGeometry,
   resolveObjectGeometryIndex,
-} from '@/lib/object-geometry'
-import { measurePerformance } from '@/lib/performance'
+} from 'vimoc/cityjson-core/geometry'
+import { measurePerformance } from 'vimoc/cityjson-core/performance'
 import type { ViewerCameraPose } from '@/lib/viewer-state-schema'
 import { isViewerCameraPose } from '@/lib/viewer-state-schema'
 import { viewerObjectKey } from 'vimoc/cityjson-core/identity'
@@ -1309,7 +1308,13 @@ function CityViewport({
     const selection = selectionRef.current
     const previousSelection = previousSelectionRef.current
     const previousIsolateSelectedFeature = previousIsolateSelectedFeatureRef.current
-    const editDisplaySetChanged = editGeometryDisplayChanged(previousSelection, selection)
+    const editDisplaySetChanged = previousSelection.editMode !== selection.editMode || (
+      selection.editMode && (
+        previousSelection.selectedFeatureId !== selection.selectedFeatureId ||
+        previousSelection.activeObjectId !== selection.activeObjectId ||
+        previousSelection.activeGeometryIndex !== selection.activeGeometryIndex
+      )
+    )
 
     if (editDisplaySetChanged) {
       rebuildScene(runtime, currentData, selection)

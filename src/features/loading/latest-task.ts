@@ -8,7 +8,6 @@ export function createLatestTaskRunner() {
     return { signal: controller.signal, isCurrent: () => current === controller && !controller.signal.aborted }
   }
   return {
-    begin,
     async run<T>(load: (signal: AbortSignal) => Promise<T>, callbacks: {
       start: () => void
       apply: (value: T) => void

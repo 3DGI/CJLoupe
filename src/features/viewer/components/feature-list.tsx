@@ -29,7 +29,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Switch } from '@/components/ui/switch'
-import { errorColor } from '@/lib/error-palette'
+import { errorColor } from 'vimoc/colors/error-palette'
 import { cn } from '@/lib/utils'
 import type {
   ViewerCityObject

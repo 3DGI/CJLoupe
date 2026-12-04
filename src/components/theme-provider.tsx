@@ -8,21 +8,13 @@ const THEME_CHANGING_CLASS = 'theme-changing'
 
 let themeTransitionCleanupFrame: number | null = null
 
-function getStoredThemeMode(): ThemeMode | null {
+function getInitialThemeMode(): ThemeMode {
   const stored = localStorage.getItem(STORAGE_KEY)
-  return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : null
+  return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
 }
 
 function getSystemTheme(): Theme {
   return window.matchMedia(MEDIA_QUERY).matches ? 'dark' : 'light'
-}
-
-function getInitialThemeMode(): ThemeMode {
-  return getStoredThemeMode() ?? 'system'
-}
-
-function resolveTheme(themeMode: ThemeMode, systemTheme: Theme) {
-  return themeMode === 'system' ? systemTheme : themeMode
 }
 
 function suppressTransitionsDuringThemeChange(root: HTMLElement) {
@@ -50,7 +42,7 @@ function applyTheme(theme: Theme) {
 function ThemeProvider({ children }: { children: ReactNode }) {
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode)
   const [systemTheme, setSystemTheme] = useState<Theme>(getSystemTheme)
-  const theme = resolveTheme(themeMode, systemTheme)
+  const theme = themeMode === 'system' ? systemTheme : themeMode
 
   useEffect(() => {
     applyTheme(theme)
@@ -72,10 +64,6 @@ function ThemeProvider({ children }: { children: ReactNode }) {
     return () => mediaQuery.removeEventListener('change', handleChange)
   }, [])
 
-  const setTheme = useCallback((nextTheme: Theme) => {
-    setThemeMode(nextTheme)
-  }, [])
-
   const toggleTheme = useCallback(() => {
     setThemeMode((current) => {
       if (current === 'light') return 'dark'
@@ -88,11 +76,9 @@ function ThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       theme,
       themeMode,
-      setTheme,
-      setThemeMode,
       toggleTheme,
     }),
-    [setTheme, theme, themeMode, toggleTheme],
+    [theme, themeMode, toggleTheme],
   )
 
   return (

@@ -43,10 +43,8 @@ import {
   ORTHOGRAPHIC_CAMERA_VALUE,
   isOrthographicCameraValue,
 } from '@/lib/camera'
-import {
-  getGeometryDisplayModeKey
-} from '@/lib/object-geometry'
-import { semanticSurfaceColor } from '@/lib/semantic-surface-colors'
+import { getGeometryDisplayModeKey } from 'vimoc/cityjson-core/geometry'
+import { semanticSurfaceColor } from 'vimoc/colors/semantic-surface-colors'
 import { cn } from '@/lib/utils'
 import type {
   Vec3,

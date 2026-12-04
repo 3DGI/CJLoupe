@@ -47,8 +47,8 @@ import {
 } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
-import { errorColor } from '@/lib/error-palette'
-import { semanticSurfaceColor } from '@/lib/semantic-surface-colors'
+import { errorColor } from 'vimoc/colors/error-palette'
+import { semanticSurfaceColor } from 'vimoc/colors/semantic-surface-colors'
 import { cn } from '@/lib/utils'
 import type {
   ViewerCityObject,

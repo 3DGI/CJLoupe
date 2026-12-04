@@ -29,8 +29,6 @@ export function loadCityJsonFromUrl(url: string, sourceName: string, options?: {
 export function loadCityJsonFromFile(file: File, options?: { cityJsonKind?: 'auto' | 'document' | 'sequence' }) {
   return io.loadCityJsonFromFile(file, { ...appParsing, ...options, onLoad: retainDatasetText, readText: readAppFileText })
 }
-export function loadCityJsonSequenceFromUrl(url: string, sourceName: string) { return loadCityJsonFromUrl(url, sourceName, { cityJsonKind: 'sequence' }) }
-export function loadCityJsonSequenceFromFile(file: File) { return loadCityJsonFromFile(file, { cityJsonKind: 'sequence' }) }
 export async function loadValidationReportFromUrl(url: string, options?: { signal?: AbortSignal }) {
   const response = await fetch(url, { signal: options?.signal })
   if (!response.ok) throw new Error(`Could not fetch validation report from ${url}.`)

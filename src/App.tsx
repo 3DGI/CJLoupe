@@ -65,7 +65,7 @@ import {
 } from '@/components/ui/input-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useTheme } from '@/components/use-theme'
+import { useTheme } from '@/components/theme-context'
 import {
   ORTHOGRAPHIC_CAMERA_VALUE
 } from '@/lib/camera'
@@ -80,7 +80,7 @@ import {
   getObjectGeometryByIndex,
   normalizeObjectGeometryIndex,
   resolveObjectGeometryIndex,
-} from '@/lib/object-geometry'
+} from 'vimoc/cityjson-core/geometry'
 import { cn } from '@/lib/utils'
 import { validateDatasetWithVal3dity } from '@/lib/val3dity-wasm'
 import type { ViewerCameraPose, ViewerShareStateV1 } from '@/lib/viewer-state'

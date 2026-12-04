@@ -37,7 +37,7 @@ export function useViewerSharing(dataset: ViewerDataset | null, snapshot: () => 
   const shareMode = dataset ? getViewerShareMode(dataset) : null
   const shareActionLabel = shareMode === null ? 'Share view' : shareMode === 'url' ? 'Copy share link' : shareMode === 'file' ? 'Download view file' : 'Download view bundle'
   const didCopyShareLink = shareStatus === 'Share link copied.'
-  return { isSharing, shareStatus, shareMode, shareActionLabel, didCopyShareLink, shareButtonLabel: didCopyShareLink ? 'Share link copied' : shareActionLabel, handleShare }
+  return { isSharing, shareStatus, didCopyShareLink, shareButtonLabel: didCopyShareLink ? 'Share link copied' : shareActionLabel, handleShare }
 }
 
 function downloadBlob(blob: Blob, fileName: string) {
