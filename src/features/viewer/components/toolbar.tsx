@@ -3,12 +3,10 @@ import materialIconUrl from '@/assets/blender-icons/material.svg'
 import { MaskIcon } from '@/components/ui/mask-icon'
 import {
   ArrowDown, Box, Camera,
-  Check,
   ChevronDown,
   ChevronUp,
   CircleHelp,
   CircleX,
-  Copy,
   ExternalLink,
   Link2,
   Link2Off, Palette, Pin,
@@ -18,7 +16,7 @@ import {
   SquareMousePointer
 } from 'lucide-react'
 import type { ReactElement, ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import cubeIconUrl from '@/assets/blender-icons/cube.svg'
 import editModeIconUrl from '@/assets/blender-icons/editmode_hlt.svg'
@@ -55,6 +53,7 @@ import type {
 
 import type { HelpItem, MobileInspectMode } from '../presentation'
 import { APP_VERSION, VIEWER_APPEARANCE_MODES, formatDistanceValue, getAppearanceModeLabel, getAvailablePickingModes, getPickingModeIconUrl, getPickingModeLabel } from '../presentation'
+import { CopyIdButton } from './feature-list'
 
 export function EditSelectionOverlay({
   positionClassName,
@@ -512,20 +511,7 @@ export function DesktopViewportStatusBar({
   onOpenCameraFollower: () => void
   onBreakCameraFollow: () => void
 }) {
-  const [didCopyObjectId, setDidCopyObjectId] = useState(false)
   const isOrthographicCamera = isOrthographicCameraValue(cameraFocalLength)
-
-  useEffect(() => {
-    if (!didCopyObjectId) {
-      return
-    }
-
-    const timeout = window.setTimeout(() => {
-      setDidCopyObjectId(false)
-    }, 1200)
-
-    return () => window.clearTimeout(timeout)
-  }, [didCopyObjectId])
 
   return (
     <div className="floating-panel pointer-events-auto flex h-8 items-center justify-between gap-2 overflow-visible border border-x-0 border-b-0 px-1.5">
@@ -560,21 +546,12 @@ export function DesktopViewportStatusBar({
             <SquareMousePointer className="size-3 shrink-0" />
             <span className="min-w-0 truncate">{activeObjectId ?? 'No object'}</span>
             {activeObjectId && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-4.5 shrink-0 rounded-[3px] p-0 text-primary hover:bg-primary/12 hover:text-primary"
-                aria-label={`Copy full object ID ${activeObjectId}`}
-                title={didCopyObjectId ? 'Copied full object ID' : `Copy full object ID: ${activeObjectId}`}
-                onClick={() => {
-                  void navigator.clipboard.writeText(activeObjectId).then(() => {
-                    setDidCopyObjectId(true)
-                  })
-                }}
-              >
-                {didCopyObjectId ? <Check className="size-2.5" /> : <Copy className="size-2.5" />}
-              </Button>
+              <CopyIdButton
+                value={activeObjectId}
+                label="object ID"
+                className="size-4.5 shrink-0 p-0 text-primary hover:bg-primary/12 hover:text-primary"
+                iconClassName="size-2.5"
+              />
             )}
           </Badge>
         )}

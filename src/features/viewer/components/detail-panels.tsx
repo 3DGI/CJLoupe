@@ -16,7 +16,6 @@ import {
   TriangleAlert,
   X
 } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { memo, useEffect, useMemo, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -57,7 +56,6 @@ import type {
   ViewerValidationError
 } from '@/types/cityjson'
 
-import type { InfoPanelSection } from '../presentation'
 import { formatContinuousInputValue, formatDimensionValue, formatValue, getVal3dityErrorUrl } from '../presentation'
 import { ObjectTreeGeometrySummary } from './feature-list'
 
@@ -84,7 +82,7 @@ export const DetailAttributePanel = memo(function DetailAttributePanel({
         {parentObjects.length > 0 && (
           <h3 className="text-xs font-medium text-muted-foreground">Object attributes</h3>
         )}
-        <AttributeSection
+        <AttributeList
           attributes={objectAttributes}
           emptyText="No attributes on the active object."
           canPinAttributes={canPinAttributes}
@@ -96,7 +94,7 @@ export const DetailAttributePanel = memo(function DetailAttributePanel({
       {parentObjects.map((parent) => (
         <section key={parent.id} className="flex min-w-0 flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">Parent attributes · {parent.type}</h3>
-          <AttributeSection
+          <AttributeList
             attributes={parent.attributes}
             emptyText="No attributes on this parent."
             canPinAttributes={canPinParentAttributes}
@@ -321,7 +319,7 @@ export function DetailValidationErrorCard({
   )
 }
 
-export function AttributeSection({
+export const AttributeList = memo(function AttributeList({
   attributes,
   emptyText,
   canPinAttributes,
@@ -336,48 +334,23 @@ export function AttributeSection({
   onPinAttribute: (key: string) => void
   onUnpinAttribute: (key: string) => void
 }) {
-  const entries = Object.entries(attributes)
-
-  return (
-    <section>
-      {entries.length > 0 ? (
-        <AttributeList
-          attributes={attributes}
-          canPinAttributes={canPinAttributes}
-          pinnedAttributeKeys={pinnedAttributeKeys}
-          onPinAttribute={onPinAttribute}
-          onUnpinAttribute={onUnpinAttribute}
-        />
-      ) : (
-        <div className="rounded-sm border border-dashed border-border bg-foreground/3 px-3 py-4 text-sm text-muted-foreground">
-          {emptyText}
-        </div>
-      )}
-    </section>
-  )
-}
-
-export const AttributeList = memo(function AttributeList({
-  attributes,
-  canPinAttributes,
-  pinnedAttributeKeys,
-  onPinAttribute,
-  onUnpinAttribute,
-}: {
-  attributes: Record<string, unknown>
-  canPinAttributes: boolean
-  pinnedAttributeKeys: string[]
-  onPinAttribute: (key: string) => void
-  onUnpinAttribute: (key: string) => void
-}) {
   const pinnedAttributeSet = useMemo(
     () => (canPinAttributes ? new Set(pinnedAttributeKeys) : null),
     [canPinAttributes, pinnedAttributeKeys],
   )
+  const entries = Object.entries(attributes)
+
+  if (entries.length === 0) {
+    return (
+      <div className="rounded-sm border border-dashed border-border bg-foreground/3 px-3 py-4 text-sm text-muted-foreground">
+        {emptyText}
+      </div>
+    )
+  }
 
   return (
     <dl className="m-0 flex min-w-0 flex-col gap-2">
-      {Object.entries(attributes).map(([key, value]) => (
+      {entries.map(([key, value]) => (
         <div
           key={key}
           className={cn(
@@ -426,9 +399,7 @@ export const AttributeList = memo(function AttributeList({
 })
 
 export function InfoPanel({
-  openSections,
-  showPinnedSection,
-  showAttributeSection,
+  isAttributeSectionOpen,
   pinnedAttributes,
   pinnableAttributeOptions,
   activeAttributeColorKey,
@@ -437,7 +408,7 @@ export function InfoPanel({
   attributeColorMapId,
   attributeColorMapReversed,
   attributeColorInheritsParent,
-  onToggleSection,
+  onToggleAttributeSection,
   onPinAttribute,
   onUnpinAttribute,
   onColorAttribute,
@@ -451,9 +422,7 @@ export function InfoPanel({
   onClearAttributeColor,
   onClose,
 }: {
-  openSections: Record<InfoPanelSection, boolean>
-  showPinnedSection: boolean
-  showAttributeSection: boolean
+  isAttributeSectionOpen: boolean
   pinnedAttributes: Array<{
     key: string
     hasValue: boolean
@@ -470,7 +439,7 @@ export function InfoPanel({
   attributeColorMapId: AttributeColorMapId
   attributeColorMapReversed: boolean
   attributeColorInheritsParent: boolean
-  onToggleSection: (section: InfoPanelSection) => void
+  onToggleAttributeSection: () => void
   onPinAttribute: (key: string) => void
   onUnpinAttribute: (key: string) => void
   onColorAttribute: (key: string) => void
@@ -484,6 +453,8 @@ export function InfoPanel({
   onClearAttributeColor: () => void
   onClose: () => void
 }) {
+  const showAttributeSection = Boolean(activeAttributeColorKey)
+
   return (
     <div className="floating-panel pointer-events-auto flex min-h-0 w-full flex-col overflow-hidden rounded-sm border">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/55 px-3 py-2">
@@ -531,54 +502,68 @@ export function InfoPanel({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-1.5 p-1.5">
-          {showPinnedSection && (
-            <div className={cn(showAttributeSection && 'border-b border-border/45 pb-1')}>
-              <PinnedAttributesInfoSection
-                pinnedAttributes={pinnedAttributes}
-                activeAttributeColorKey={activeAttributeColorKey}
-                onUnpinAttribute={onUnpinAttribute}
-                onColorAttribute={onColorAttribute}
-              />
-            </div>
-          )}
+          <div className={cn(showAttributeSection && 'border-b border-border/45 pb-1')}>
+            <PinnedAttributesInfoSection
+              pinnedAttributes={pinnedAttributes}
+              activeAttributeColorKey={activeAttributeColorKey}
+              onUnpinAttribute={onUnpinAttribute}
+              onColorAttribute={onColorAttribute}
+            />
+          </div>
 
           {showAttributeSection && (
-            <InfoPanelSectionBlock
-              section="attribute"
-              title="Attribute colors"
-              detail={attributeColorModel?.kind ?? 'No values'}
-              isOpen={openSections.attribute}
-              onToggle={onToggleSection}
-              action={
-                <Button
+            <section className="rounded-sm border border-border/60 bg-foreground/3">
+              <div className="flex items-center gap-1">
+                <button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-6 shrink-0"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onClearAttributeColor()
-                  }}
-                  aria-label="Disable attribute colors"
-                  title="Disable attribute colors"
+                  className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
+                  onClick={onToggleAttributeSection}
+                  aria-expanded={isAttributeSectionOpen}
                 >
-                  <X className="size-3.5" />
-                </Button>
-              }
-            >
-              <AttributeColorSection
-                model={attributeColorModel}
-                domain={attributeColorDomain}
-                colorMapId={attributeColorMapId}
-                colorMapReversed={attributeColorMapReversed}
-                onColorMapChange={onColorMapChange}
-                onToggleColorMapReversed={onToggleColorMapReversed}
-                onDomainPreview={onDomainPreview}
-                onDomainChange={onDomainChange}
-                onRerandomizeCategoricalColors={onRerandomizeCategoricalColors}
-                onCustomCategoricalColorChange={onCustomCategoricalColorChange}
-              />
-            </InfoPanelSectionBlock>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                      Attribute colors
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-foreground/78">
+                      {attributeColorModel?.kind ?? 'No values'}
+                    </p>
+                  </div>
+                  {isAttributeSectionOpen ? <ChevronDown className="size-4 shrink-0" /> : <ChevronUp className="size-4 shrink-0" />}
+                </button>
+                <div className="flex shrink-0 items-center pr-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 shrink-0"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onClearAttributeColor()
+                    }}
+                    aria-label="Disable attribute colors"
+                    title="Disable attribute colors"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+              {isAttributeSectionOpen && (
+                <div className="border-t border-border/45 p-2">
+                  <AttributeColorSection
+                    model={attributeColorModel}
+                    domain={attributeColorDomain}
+                    colorMapId={attributeColorMapId}
+                    colorMapReversed={attributeColorMapReversed}
+                    onColorMapChange={onColorMapChange}
+                    onToggleColorMapReversed={onToggleColorMapReversed}
+                    onDomainPreview={onDomainPreview}
+                    onDomainChange={onDomainChange}
+                    onRerandomizeCategoricalColors={onRerandomizeCategoricalColors}
+                    onCustomCategoricalColorChange={onCustomCategoricalColorChange}
+                  />
+                </div>
+              )}
+            </section>
           )}
         </div>
       </ScrollArea>
@@ -660,47 +645,6 @@ export function PinnedAttributesSettingsPopover({
         )}
       </div>
     </div>
-  )
-}
-
-export function InfoPanelSectionBlock({
-  section,
-  title,
-  detail,
-  isOpen,
-  action,
-  onToggle,
-  children,
-}: {
-  section: InfoPanelSection
-  title: string
-  detail: string
-  isOpen: boolean
-  action?: ReactNode
-  onToggle: (section: InfoPanelSection) => void
-  children: ReactNode
-}) {
-  return (
-    <section className="rounded-sm border border-border/60 bg-foreground/3">
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
-          onClick={() => onToggle(section)}
-          aria-expanded={isOpen}
-        >
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-              {title}
-            </p>
-            <p className="mt-0.5 truncate text-xs text-foreground/78">{detail}</p>
-          </div>
-          {isOpen ? <ChevronDown className="size-4 shrink-0" /> : <ChevronUp className="size-4 shrink-0" />}
-        </button>
-        {action && <div className="flex shrink-0 items-center pr-2">{action}</div>}
-      </div>
-      {isOpen && <div className="border-t border-border/45 p-2">{children}</div>}
-    </section>
   )
 }
 

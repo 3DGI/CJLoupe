@@ -15,8 +15,8 @@ import { DetailAttributePanel, DetailGeometryPanel, InfoPanel, SemanticSurfacePa
 import { ChangelogDialogContent, InfoDialogContent, Val3dityParametersDialog } from '@/features/viewer/components/dialogs'
 import { CopyIdButton, FeatureListPanel } from '@/features/viewer/components/feature-list'
 import { DesktopViewportStatusBar, DesktopViewportToolbar, EditSelectionOverlay, MobileViewportToolbar, VersionButton, ViewportGeometryModeBar, ViewportHelpPanel } from '@/features/viewer/components/toolbar'
-import type { DetailPaneMode, ErrorCodeFilterOption, FeatureListItem, HelpItem, InfoPanelSection, MobileInspectMode, MobilePanelView, Val3dityParameterForm } from '@/features/viewer/presentation'
-import { CAMERA_FOLLOW_QUERY_PARAM, DEFAULT_CAMERA_FOCAL_LENGTH, DEFAULT_VAL3DITY_PARAMETERS, EMPTY_ATTRIBUTES, EMPTY_CITY_OBJECTS, GITHUB_REPO_URL, VIEWER_APPEARANCE_MODES, buildCameraFollowerUrl, buildVal3dityValidationOptions, collectObjectAncestors, countDatasetObjects, countErrorsByObjectId, createCameraSyncChannelId, distanceBetweenPoints, formatObjectDisplayId, getAvailablePickingModes, getCameraFollowChannelFromUrl, getCurrentFaceIndexForSourceFace, getFaceVertexCycle, getPickingModeDescription, getThemeModeLabel, isEditableTarget, nextPickingMode, tryParseHttpUrl, waitForNextPaint } from '@/features/viewer/presentation'
+import type { DetailPaneMode, ErrorCodeFilterOption, FeatureListItem, HelpItem, MobileInspectMode, MobilePanelView, Val3dityParameterForm } from '@/features/viewer/presentation'
+import { CAMERA_FOLLOW_QUERY_PARAM, DEFAULT_CAMERA_FOCAL_LENGTH, DEFAULT_VAL3DITY_PARAMETERS, EMPTY_ATTRIBUTES, EMPTY_CITY_OBJECTS, GITHUB_REPO_URL, VIEWER_APPEARANCE_MODES, buildCameraFollowerUrl, buildVal3dityValidationOptions, collectObjectAncestors, countDatasetObjects, countErrorsByObjectId, createCameraSyncChannelId, formatObjectDisplayId, getAvailablePickingModes, getCameraFollowChannelFromUrl, getPickingModeDescription, getThemeModeLabel, isEditableTarget, nextPickingMode, tryParseHttpUrl, waitForNextPaint } from '@/features/viewer/presentation'
 import type { AttributeColorDomain, AttributeColorMapId } from 'vimoc/colors/palettes'
 import { DEFAULT_ATTRIBUTE_COLOR_MAP_ID, DEFAULT_CATEGORICAL_COLOR_MAP_ID, getDefaultAttributeColorDomain, isAttributeColorMapId } from 'vimoc/colors/palettes'
 import {
@@ -121,6 +121,7 @@ const EXAMPLE_DATASETS: readonly ExampleDatasetConfig[] = [
     validationReportUrl: `${import.meta.env.BASE_URL}samples/val-report.json`,
   },
 ]
+const EMPTY_VERTEX_RING: readonly number[] = []
 const CityViewport = lazy(() =>
   import('@/components/viewer/city-viewport').then((module) => ({ default: module.CityViewport })),
 )
@@ -173,11 +174,8 @@ function App() {
   const [showObjectExtents, setShowObjectExtents] = useState(false)
   const [pinnedAttributeKeys, setPinnedAttributeKeys] = useState<string[]>([])
   const [isPinnedAttributesOpen, setIsPinnedAttributesOpen] = useState(false)
-  const [infoPanelOpenSections, setInfoPanelOpenSections] = useState<Record<InfoPanelSection, boolean>>({
-    pinned: true,
-    attribute: true,
-    semantic: false,
-  })
+  const [isAttributeColorSectionOpen, setIsAttributeColorSectionOpen] = useState(true)
+  const [isSemanticSurfaceOpen, setIsSemanticSurfaceOpen] = useState(false)
   const [detailTab, setDetailTab] = useState('attributes')
   const [detailPaneMode, setDetailPaneMode] = useState<DetailPaneMode>('split')
   const [isDragging, setIsDragging] = useState(false)
@@ -252,10 +250,7 @@ function App() {
     selectedFaceRingCount > 0
       ? Math.min(selectedFaceRingIndex, selectedFaceRingCount - 1)
       : 0
-  const selectedFaceVertexIndices = useMemo(
-    () => getFaceVertexCycle(selectedFace, activeFaceRingIndex),
-    [activeFaceRingIndex, selectedFace],
-  )
+  const selectedFaceVertexIndices = selectedFace?.[activeFaceRingIndex] ?? EMPTY_VERTEX_RING
   const selectedFaceVertexCount = selectedFaceVertexIndices.length
   const activeSelectedFaceVertexEntryIndex =
     selectedFaceVertexEntryIndex != null &&
@@ -268,7 +263,11 @@ function App() {
       ? `vtx entry   ${activeSelectedFaceVertexEntryIndex + 1}/${selectedFaceVertexCount}`
       : null
   const measurementDistance = measurementPoints.length === 2
-    ? distanceBetweenPoints(measurementPoints[0], measurementPoints[1])
+    ? Math.hypot(
+        measurementPoints[1][0] - measurementPoints[0][0],
+        measurementPoints[1][1] - measurementPoints[0][1],
+        measurementPoints[1][2] - measurementPoints[0][2],
+      )
     : null
   const selectedFaceRingLabel =
     selectedFaceRingCount === 0
@@ -861,10 +860,7 @@ function App() {
     setAppearanceMode(restoredAppearanceMode)
     setPinnedAttributeKeys(restoredPinnedAttributeKeys)
     setIsPinnedAttributesOpen(state.panels?.pinnedAttributesOpen ?? restoredPinnedAttributeKeys.length > 0)
-    setInfoPanelOpenSections((current) => ({
-      ...current,
-      semantic: state.panels?.semanticSurfaceOpen ?? false,
-    }))
+    setIsSemanticSurfaceOpen(state.panels?.semanticSurfaceOpen ?? false)
     setAttributeColorKey(restoredAttributeKey)
     setAttributeColorInheritsParent(attributeSettings?.inheritsParent ?? true)
     setAttributeColorDomain(restoredAttributeDomain)
@@ -1153,13 +1149,6 @@ function App() {
     })
   }, [attributeColorKey, attributeColorMapReversedByKeyRef, setAttributeColorMapReversed])
 
-  const handleToggleInfoPanelSection = useCallback((section: InfoPanelSection) => {
-    setInfoPanelOpenSections((current) => ({
-      ...current,
-      [section]: !current[section],
-    }))
-  }, [])
-
   const handlePreviewAttributeColorDomain = useCallback((domain: AttributeColorDomain) => {
     viewportRef.current?.previewColorDomain(domain)
   }, [])
@@ -1282,10 +1271,11 @@ function App() {
       ? normalizeObjectGeometryIndex(errorObject, error.geometryIndex)
       : null
     const errorGeometry = getObjectGeometryByIndex(errorObject, normalizedErrorGeometryIndex)
-    const currentErrorFaceIndex =
+    const rawErrorFaceIndex =
       error.faceIndex != null && errorGeometry
-        ? getCurrentFaceIndexForSourceFace(errorGeometry, error.faceIndex)
-        : null
+        ? errorGeometry.sourceFaceIndices.indexOf(error.faceIndex)
+        : -1
+    const currentErrorFaceIndex = rawErrorFaceIndex >= 0 ? rawErrorFaceIndex : null
 
     patchSelection({
       activeObjectId: inferredObjectId,
@@ -1786,7 +1776,7 @@ function App() {
       panels: {
         leftPanelCollapsed: isPaneCollapsed,
         pinnedAttributesOpen: isPinnedAttributesOpen,
-        semanticSurfaceOpen: infoPanelOpenSections.semantic,
+        semanticSurfaceOpen: isSemanticSurfaceOpen,
       },
       selection: {
         featureId: selectedFeatureId,
@@ -1851,7 +1841,7 @@ function App() {
         points: measurementPoints,
       },
     }
-  }, [activeAttributeColorDomain, activeFaceRingIndex, activeObject?.id, activeSelectedFaceVertexEntryIndex, appearanceMode, attributeCategoricalColorSeed, attributeColorDomainsByKeyRef, attributeColorInheritsParent, attributeColorKey, attributeColorMapId, attributeColorMapIdsByKeyRef, attributeColorMapReversed, attributeColorMapReversedByKeyRef, attributeColorSeedsByKeyRef, customCategoricalColorMaps, editMode, geometryDisplayMode, hideOccludedEditEdges, infoPanelOpenSections.semantic, isPaneCollapsed, isPinnedAttributesOpen, isolateSelectedFeature, measurementActive, measurementPoints, mobileInspectMode, pickingMode, pinnedAttributeKeys, resolvedActiveGeometryIndex, searchQuery, selectedErrorCodes, selectedFaceIndex, selectedFeatureId, selectedSemanticSurface, selectedVertexIndex, showOnlyInvalidFeatures, showVertexGizmo])
+  }, [activeAttributeColorDomain, activeFaceRingIndex, activeObject?.id, activeSelectedFaceVertexEntryIndex, appearanceMode, attributeCategoricalColorSeed, attributeColorDomainsByKeyRef, attributeColorInheritsParent, attributeColorKey, attributeColorMapId, attributeColorMapIdsByKeyRef, attributeColorMapReversed, attributeColorMapReversedByKeyRef, attributeColorSeedsByKeyRef, customCategoricalColorMaps, editMode, geometryDisplayMode, hideOccludedEditEdges, isPaneCollapsed, isPinnedAttributesOpen, isSemanticSurfaceOpen, isolateSelectedFeature, measurementActive, measurementPoints, mobileInspectMode, pickingMode, pinnedAttributeKeys, resolvedActiveGeometryIndex, searchQuery, selectedErrorCodes, selectedFaceIndex, selectedFeatureId, selectedSemanticSurface, selectedVertexIndex, showOnlyInvalidFeatures, showVertexGizmo])
 
   const { isSharing, shareStatus, didCopyShareLink, shareButtonLabel, handleShare } = useViewerSharing(dataset, createCurrentViewerState, setError)
 
@@ -1869,8 +1859,6 @@ function App() {
   const isDetailPanelVisible = !isMobileLayout || mobilePanelView === 'details'
   const detailOverlayPositionClass = isMobileLayout ? 'bottom-20 left-3 right-3' : 'bottom-12 left-4 max-w-md'
   const infoPanelPositionClass = isMobileLayout ? 'bottom-20 left-3 right-3 top-4' : 'bottom-12 left-4 right-4 top-4 max-w-[30rem]'
-  const showInfoPanelPinnedSection = isPinnedAttributesOpen && !isMobileLayout
-  const showInfoPanelAttributeSection = isPinnedAttributesOpen && Boolean(attributeColorKey) && !isMobileLayout
   const showSemanticPanel = Boolean(!editMode && selectedSemanticSurface)
   const showInfoPanel = isPinnedAttributesOpen && !isMobileLayout
   const showInfoPanelStack = showInfoPanel || showSemanticPanel
@@ -2387,17 +2375,15 @@ function App() {
           <div className={cn('pointer-events-none absolute z-20 flex flex-col gap-2', isMobileLayout ? 'justify-start' : 'justify-end', infoPanelPositionClass)}>
             {showSemanticPanel && selectedSemanticSurface && (
               <SemanticSurfacePanel
-                isOpen={infoPanelOpenSections.semantic}
+                isOpen={isSemanticSurfaceOpen}
                 semanticSurface={selectedSemanticSurface}
                 isMobileLayout={isMobileLayout}
-                onToggle={() => handleToggleInfoPanelSection('semantic')}
+                onToggle={() => setIsSemanticSurfaceOpen((current) => !current)}
               />
             )}
             {showInfoPanel && (
               <InfoPanel
-                openSections={infoPanelOpenSections}
-                showPinnedSection={showInfoPanelPinnedSection}
-                showAttributeSection={showInfoPanelAttributeSection}
+                isAttributeSectionOpen={isAttributeColorSectionOpen}
                 pinnedAttributes={pinnedAttributes}
                 pinnableAttributeOptions={pinnableAttributeOptions}
                 activeAttributeColorKey={attributeColorKey}
@@ -2406,7 +2392,7 @@ function App() {
                 attributeColorMapId={attributeColorMapId}
                 attributeColorMapReversed={attributeColorMapReversed}
                 attributeColorInheritsParent={attributeColorInheritsParent}
-                onToggleSection={handleToggleInfoPanelSection}
+                onToggleAttributeSection={() => setIsAttributeColorSectionOpen((current) => !current)}
                 onPinAttribute={handlePinAttribute}
                 onUnpinAttribute={handleUnpinAttribute}
                 onColorAttribute={handleSelectAttributeColorKey}

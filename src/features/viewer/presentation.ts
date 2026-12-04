@@ -1,5 +1,3 @@
-import type { PolygonRings } from 'vimoc/cityjson-core/types'
-
 import faceSelectIconUrl from '@/assets/blender-icons/facesel.svg'
 import restrictSelectOffIconUrl from '@/assets/blender-icons/restrict_select_off.svg'
 import restrictSelectOnIconUrl from '@/assets/blender-icons/restrict_select_on.svg'
@@ -39,7 +37,6 @@ export const DEFAULT_VAL3DITY_PARAMETERS: Val3dityParameterForm = {
 export type DetailPaneMode = 'split' | 'collapsed' | 'fullscreen'
 export type MobileInspectMode = 'object' | 'surface'
 export type MobilePanelView = 'features' | 'details'
-export type InfoPanelSection = 'pinned' | 'attribute' | 'semantic'
 export type Val3dityPrimitiveOption = 'auto' | 'Solid' | 'MultiSurface' | 'CompositeSurface'
 export type Val3dityParameterForm = {
   tolSnap: string
@@ -89,10 +86,6 @@ export function countDatasetObjects(dataset: ViewerDataset) {
   return dataset.features.reduce((count, feature) => count + feature.objects.length, 0)
 }
 
-export function objectSelectionKey(featureId: string, objectId?: string | null) {
-  return `${featureId}::${objectId ?? ''}`
-}
-
 export function estimateFeatureListRowHeight(item: FeatureListItem, showFeatureSeparator: boolean) {
   const objectRowCount = Math.max(item.objects.length, 1)
   const objectRowsHeight =
@@ -101,10 +94,6 @@ export function estimateFeatureListRowHeight(item: FeatureListItem, showFeatureS
   return showFeatureSeparator
     ? Math.max(FEATURE_LIST_ROW_HEIGHT, objectRowsHeight + FEATURE_SEPARATOR_HEIGHT_ESTIMATE)
     : objectRowsHeight
-}
-
-export function featureListRowHeightKey(item: FeatureListItem) {
-  return `${item.feature.id}::${item.objects.length}::${item.errorCount}`
 }
 
 export function countErrorsByObjectId(
@@ -305,13 +294,7 @@ export function parseVal3dityParameterValue(value: string, min: number) {
 }
 
 export function isValidVal3dityParameterValue(value: string, min: number) {
-  const trimmed = value.trim()
-  if (!trimmed) {
-    return true
-  }
-
-  const parsed = Number(trimmed)
-  return Number.isFinite(parsed) && parsed >= min
+  return !value.trim() || parseVal3dityParameterValue(value, min) !== null
 }
 
 export function isValidVal3dityParameters(parameters: Val3dityParameterForm) {
@@ -324,10 +307,6 @@ export function isValidVal3dityParameters(parameters: Val3dityParameterForm) {
 }
 
 export function getCameraFollowChannelFromUrl() {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
   const channel = new URLSearchParams(window.location.search).get(CAMERA_FOLLOW_QUERY_PARAM)
   return channel && /^[a-zA-Z0-9._-]+$/.test(channel) ? channel : null
 }
@@ -345,68 +324,31 @@ export function buildCameraFollowerUrl(channel: string) {
   return url.toString()
 }
 
-export function getPickingModeIconUrl(mode: ViewerPickingMode) {
-  switch (mode) {
-    case 'none':
-      return restrictSelectOnIconUrl
-    case 'object':
-      return restrictSelectOffIconUrl
-    case 'face':
-      return faceSelectIconUrl
-    case 'vertex':
-      return vertexSelectIconUrl
-  }
+const PICKING_MODE_META: Record<ViewerPickingMode, { iconUrl: string; label: string; description: string }> = {
+  none: { iconUrl: restrictSelectOnIconUrl, label: 'Off', description: 'Picking disabled' },
+  object: { iconUrl: restrictSelectOffIconUrl, label: 'Object', description: 'Pick object' },
+  face: { iconUrl: faceSelectIconUrl, label: 'Face', description: 'Pick face' },
+  vertex: { iconUrl: vertexSelectIconUrl, label: 'Vertex', description: 'Pick vertex' },
 }
 
-export function getPickingModeLabel(mode: ViewerPickingMode) {
-  switch (mode) {
-    case 'none':
-      return 'Off'
-    case 'object':
-      return 'Object'
-    case 'face':
-      return 'Face'
-    case 'vertex':
-      return 'Vertex'
-  }
+const APPEARANCE_MODE_LABELS: Record<ViewerAppearanceMode, string> = {
+  regular: 'Basic meshes',
+  normal: 'Face normals',
+  semantic: 'Semantic coloring',
+  colormap: 'Attribute colormap',
 }
 
-export function getPickingModeDescription(mode: ViewerPickingMode) {
-  switch (mode) {
-    case 'none':
-      return 'Picking disabled'
-    case 'object':
-      return 'Pick object'
-    case 'face':
-      return 'Pick face'
-    case 'vertex':
-      return 'Pick vertex'
-  }
+const THEME_MODE_LABELS: Record<ThemeMode, string> = {
+  light: 'Light',
+  dark: 'Dark',
+  system: 'Auto',
 }
 
-export function getAppearanceModeLabel(mode: ViewerAppearanceMode) {
-  switch (mode) {
-    case 'regular':
-      return 'Basic meshes'
-    case 'normal':
-      return 'Face normals'
-    case 'semantic':
-      return 'Semantic coloring'
-    case 'colormap':
-      return 'Attribute colormap'
-  }
-}
-
-export function getThemeModeLabel(themeMode: ThemeMode) {
-  switch (themeMode) {
-    case 'light':
-      return 'Light'
-    case 'dark':
-      return 'Dark'
-    case 'system':
-      return 'Auto'
-  }
-}
+export function getPickingModeIconUrl(mode: ViewerPickingMode) { return PICKING_MODE_META[mode].iconUrl }
+export function getPickingModeLabel(mode: ViewerPickingMode) { return PICKING_MODE_META[mode].label }
+export function getPickingModeDescription(mode: ViewerPickingMode) { return PICKING_MODE_META[mode].description }
+export function getAppearanceModeLabel(mode: ViewerAppearanceMode) { return APPEARANCE_MODE_LABELS[mode] }
+export function getThemeModeLabel(themeMode: ThemeMode) { return THEME_MODE_LABELS[themeMode] }
 
 export function formatValue(value: unknown) {
   if (value == null) {
@@ -537,22 +479,6 @@ export function formatMetadataKey(key: string) {
   return withSpaces.charAt(0).toUpperCase() + withSpaces.slice(1).toLowerCase()
 }
 
-export function formatOpenFileCount(count: number) {
-  return `${count} ${count === 1 ? 'file' : 'files'} open`
-}
-
-export function formatCityJsonFileTabLabel(sourceName: string, index: number, sourceCount: number) {
-  if (sourceCount === 1) {
-    return 'CityJSON'
-  }
-
-  return sourceName.trim() || `File ${index + 1}`
-}
-
-export function isGeographicalExtentKey(key: string | undefined) {
-  return key?.toLowerCase() === 'geographicalextent'
-}
-
 export function isNumberArray(value: unknown[]): value is number[] {
   return value.every((entry) => typeof entry === 'number')
 }
@@ -564,19 +490,6 @@ export function formatDimensionValue(value: number) {
 export function formatContinuousInputValue(value: number) {
   return Number.isInteger(value) ? String(value) : Number(value.toPrecision(8)).toString()
 }
-
-export function formatMetadataPrimitive(value: string | number | boolean | null): string {
-  if (value == null) {
-    return '—'
-  }
-
-  if (typeof value === 'boolean') {
-    return value ? 'true' : 'false'
-  }
-
-  return String(value)
-}
-
 
 export function formatCoordinateTriple(coordinates: Vec3) {
   return `${coordinates[0].toFixed(3)}, ${coordinates[1].toFixed(3)}, ${coordinates[2].toFixed(3)}`
@@ -590,24 +503,6 @@ export function formatDistanceValue(distance: number) {
   const decimalPlaces = Math.min(12, Math.max(4, 2 - Math.floor(Math.log10(distance))))
   const formatted = distance.toFixed(decimalPlaces)
   return Number(formatted) === 0 ? distance.toExponential(2) : formatted
-}
-
-export function distanceBetweenPoints(left: Vec3, right: Vec3) {
-  return Math.hypot(
-    right[0] - left[0],
-    right[1] - left[1],
-    right[2] - left[2],
-  )
-}
-
-export function getFaceVertexCycle(rings: PolygonRings | null, ringIndex: number) {
-  const targetRing = rings?.[ringIndex] ?? []
-  return [...targetRing]
-}
-
-export function getCurrentFaceIndexForSourceFace(geometry: ViewerObjectGeometry, sourceFaceIndex: number) {
-  const currentFaceIndex = geometry.sourceFaceIndices.indexOf(sourceFaceIndex)
-  return currentFaceIndex >= 0 ? currentFaceIndex : null
 }
 
 export function isEditableTarget(target: EventTarget | null) {

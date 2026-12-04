@@ -36,7 +36,10 @@ import type {
 } from '@/types/cityjson'
 
 import type { ErrorCodeFilterOption, FeatureListItem } from '../presentation'
-import { CITY_OBJECT_TREE_ROW_HEIGHT, FEATURE_LIST_BOTTOM_PADDING, FEATURE_LIST_OVERSCAN, FEATURE_LIST_ROW_GAP, FEATURE_LIST_ROW_HEIGHT, FEATURE_LIST_TOP_PADDING, OBJECT_LIST_VISIBILITY_INSET, collectExpandedObjectIds, collectTreeRootIds, estimateFeatureListRowHeight, featureListRowHeightKey, formatObjectDisplayId, getObjectGeometryChips, getObjectGeometryTypeLabel, objectSelectionKey } from '../presentation'
+import { CITY_OBJECT_TREE_ROW_HEIGHT, FEATURE_LIST_BOTTOM_PADDING, FEATURE_LIST_OVERSCAN, FEATURE_LIST_ROW_GAP, FEATURE_LIST_ROW_HEIGHT, FEATURE_LIST_TOP_PADDING, OBJECT_LIST_VISIBILITY_INSET, collectExpandedObjectIds, collectTreeRootIds, estimateFeatureListRowHeight, formatObjectDisplayId, getObjectGeometryChips, getObjectGeometryTypeLabel } from '../presentation'
+
+const objectSelectionKey = (featureId: string, objectId?: string | null) => `${featureId}::${objectId ?? ''}`
+const featureListRowHeightKey = (item: FeatureListItem) => `${item.feature.id}::${item.objects.length}::${item.errorCount}`
 
 export function ObjectTreeIndicators({
   hasAttributes,
@@ -305,9 +308,13 @@ export const FeatureObjectTreeNode = memo(function FeatureObjectTreeNode({
 export function CopyIdButton({
   value,
   label,
+  className,
+  iconClassName,
 }: {
   value: string
   label: string
+  className?: string
+  iconClassName?: string
 }) {
   const [didCopy, setDidCopy] = useState(false)
 
@@ -334,7 +341,7 @@ export function CopyIdButton({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-5 rounded-[3px] text-muted-foreground hover:text-foreground"
+        className={cn('size-5 rounded-[3px] text-muted-foreground hover:text-foreground', className)}
         aria-label={`Copy full ${label} ${value}`}
         title={didCopy ? `Copied full ${label}` : `Copy full ${label}: ${value}`}
         onClick={(event) => {
@@ -345,7 +352,7 @@ export function CopyIdButton({
           })
         }}
       >
-        {didCopy ? <Check className="size-3" /> : <Copy className="size-3" />}
+        {didCopy ? <Check className={cn('size-3', iconClassName)} /> : <Copy className={cn('size-3', iconClassName)} />}
       </Button>
     </span>
   )

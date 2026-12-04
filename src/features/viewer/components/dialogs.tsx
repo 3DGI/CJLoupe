@@ -26,7 +26,7 @@ import type {
 } from '@/types/cityjson'
 
 import type { Val3dityParameterForm, Val3dityPrimitiveOption } from '../presentation'
-import { APP_VERSION, DEFAULT_VAL3DITY_PARAMETERS, formatCityJsonFileTabLabel, formatCoordinateTriple, formatCountLabel, formatDimensionValue, formatMetadataKey, formatMetadataPrimitive, formatOpenFileCount, isEmptyMetadataValue, isGeographicalExtentKey, isNumberArray, isValidVal3dityParameterValue, parseChangelog, summarizeValidation } from '../presentation'
+import { APP_VERSION, DEFAULT_VAL3DITY_PARAMETERS, formatCoordinateTriple, formatCountLabel, formatDimensionValue, formatMetadataKey, isEmptyMetadataValue, isNumberArray, isValidVal3dityParameters, isValidVal3dityParameterValue, parseChangelog, summarizeValidation } from '../presentation'
 
 export function InfoDialogContent({
   dataset,
@@ -73,7 +73,7 @@ export function InfoDialogContent({
                 </DialogTitle>
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <Badge variant="secondary" className="border-primary/10 bg-primary/10 text-primary">
-                    {formatOpenFileCount(cityJsonSourceCount + (annotationSourceName ? 1 : 0))}
+                    {formatCountLabel(cityJsonSourceCount + (annotationSourceName ? 1 : 0), 'file')} open
                   </Badge>
                   {annotationSourceName && <Badge variant="outline">Validation loaded</Badge>}
                 </div>
@@ -89,7 +89,9 @@ export function InfoDialogContent({
                 className="detail-tab max-w-48 shrink-0 gap-1.5"
                 title={source.name}
               >
-                <span className="truncate">{formatCityJsonFileTabLabel(source.name, index, cityJsonSourceCount)}</span>
+                <span className="truncate">
+                  {cityJsonSourceCount === 1 ? 'CityJSON' : source.name.trim() || `File ${index + 1}`}
+                </span>
               </TabsTrigger>
             ))}
             {annotationSourceName && (
@@ -229,11 +231,7 @@ export function Val3dityParametersDialog({
   onChange: (parameters: Val3dityParameterForm) => void
   onRun: () => void
 }) {
-  const hasInvalidNumber =
-    !isValidVal3dityParameterValue(parameters.tolSnap, 0) ||
-    !isValidVal3dityParameterValue(parameters.planarityD2pTol, 0) ||
-    !isValidVal3dityParameterValue(parameters.planarityNTol, 0) ||
-    !isValidVal3dityParameterValue(parameters.overlapTol, -Infinity)
+  const hasInvalidNumber = !isValidVal3dityParameters(parameters)
 
   const updateDraft = (key: keyof Val3dityParameterForm, value: string) => {
     onChange({ ...parameters, [key]: value })
@@ -469,7 +467,7 @@ export function MetadataValue({
       return <span className="text-muted-foreground">—</span>
     }
 
-    if (isGeographicalExtentKey(metadataKey) && isNumberArray(value) && value.length >= 6) {
+    if (metadataKey?.toLowerCase() === 'geographicalextent' && isNumberArray(value) && value.length >= 6) {
       return (
         <ExtentCoordinates min={value.slice(0, 3)} max={value.slice(3, 6)} />
       )
@@ -482,7 +480,7 @@ export function MetadataValue({
 
     if (allPrimitive) {
       const isContinuousArray = isNumberArray(value)
-      const rendered = value.map((entry) => formatMetadataPrimitive(entry)).join(', ')
+      const rendered = value.map((entry) => (entry == null ? '—' : String(entry))).join(', ')
       return <span className={isContinuousArray ? 'font-mono text-[12px]' : undefined}>{rendered}</span>
     }
 
