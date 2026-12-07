@@ -182,6 +182,7 @@ export function MobileViewportToolbar({
   appearanceMode,
   colormapAvailable,
   mobileInspectMode,
+  showSemanticSurfaces,
   onCycleAppearanceMode,
   onSelectAppearanceMode,
   onToggleMobileInspectMode,
@@ -192,6 +193,7 @@ export function MobileViewportToolbar({
   hasSelectedFeature: boolean
   appearanceMode: ViewerAppearanceMode
   colormapAvailable: boolean
+  showSemanticSurfaces: boolean
   mobileInspectMode: MobileInspectMode
   onCycleAppearanceMode: () => void
   onSelectAppearanceMode: (mode: ViewerAppearanceMode) => void
@@ -199,7 +201,6 @@ export function MobileViewportToolbar({
   onCenterCurrentSelection: () => void
 }) {
   const [isAppearanceMenuOpen, setIsAppearanceMenuOpen] = useState(false)
-  const showSemanticSurfaces = appearanceMode === 'semantic'
 
   return (
     <div className="floating-panel pointer-events-auto flex flex-col items-center gap-1 rounded-sm border p-1">

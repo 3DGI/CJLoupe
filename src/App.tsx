@@ -1,6 +1,6 @@
-import { collectAttributeValues } from 'vimoc/cityjson-core/attributes'
+import { collectAttributeFields } from 'vimoc/cityjson-core/attributes'
 import { polygonAt } from 'vimoc/cityjson-core/buffers'
-import { analyzeAttributeValues } from 'vimoc/colors/analysis'
+import { attributeField, attributeId } from '@/features/colors/attribute-fields'
 import type { CityViewportHandle } from '@/components/viewer/viewport-handle'
 import { useAttributeColors } from '@/features/colors/use-attribute-colors'
 import type { FeatureGeometryChange } from '@/features/editing/geometry-editor'
@@ -169,7 +169,7 @@ function App() {
   const [showOnlyInvalidFeatures, setShowOnlyInvalidFeatures] = useState(false)
   const [selectedErrorCodes, setSelectedErrorCodes] = useState<number[] | null>(null)
   const [appearanceMode, setAppearanceMode] = useState<ViewerAppearanceMode>('semantic')
-  const { attributeColorDomainsByKeyRef, attributeColorMapIdsByKeyRef, attributeColorMapReversedByKeyRef, attributeColorSeedsByKeyRef, attributeColorKey, setAttributeColorKey, attributeColorInheritsParent, setAttributeColorInheritsParent, setAttributeColorDomain, attributeColorMapId, setAttributeColorMapId, attributeColorMapReversed, setAttributeColorMapReversed, attributeCategoricalColorSeed, setAttributeCategoricalColorSeed, customCategoricalColorMaps, setCustomCategoricalColorMaps, attributeColorModel, activeAttributeColorDomain, availableAttributeColorViewportState, attributeColorViewportState } = useAttributeColors(dataset, appearanceMode)
+  const { attributeColorDomainsByKeyRef, attributeColorMapIdsByKeyRef, attributeColorMapReversedByKeyRef, attributeColorSeedsByKeyRef, attributeColorKey, setAttributeColorKey, attributeColorInheritsParent, setAttributeColorInheritsParent, setAttributeColorDomain, attributeColorMapId, setAttributeColorMapId, attributeColorMapReversed, setAttributeColorMapReversed, attributeCategoricalColorSeed, setAttributeCategoricalColorSeed, customCategoricalColorMaps, setCustomCategoricalColorMaps, attributeColorModel, activeAttributeColorDomain, availableAttributeColorViewportState, attributeColorViewportState } = useAttributeColors(dataset, appearanceMode, geometryRevision)
   const [isolateSelectedFeature, setIsolateSelectedFeature] = useState(false)
   const [showObjectExtents, setShowObjectExtents] = useState(false)
   const [pinnedAttributeKeys, setPinnedAttributeKeys] = useState<string[]>([])
@@ -244,6 +244,11 @@ function App() {
     activeObjectGeometry && selectedFaceIndex != null
       ? polygonAt(activeObjectGeometry.polygons, selectedFaceIndex) ?? null
       : null
+  const selectedFaceSemanticSurface =
+    editMode && activeObjectGeometry && selectedFaceIndex != null
+      ? activeObjectGeometry.semanticSurfaces[selectedFaceIndex] ?? null
+      : null
+  const inspectedSurface = selectedFaceSemanticSurface ?? selectedSemanticSurface?.surface
   const selectedFaceRingCount = selectedFace?.length ?? 0
   const selectedFaceHoleCount = Math.max(selectedFaceRingCount - 1, 0)
   const activeFaceRingIndex =
@@ -293,34 +298,29 @@ function App() {
   const hasDetailAttributes = detailAttributeCount > 0
   const hasDetailGeometries = activeObjectGeometryCount > 0
   const hasDetailGeometryInfo = hasDetailGeometries || hasDetailErrors
+  const surfaceAttributeKeys = useMemo(() => {
+    void geometryRevision
+    return dataset && isPinnedAttributesOpen ? collectAttributeFields(dataset).surface : []
+  }, [dataset, geometryRevision, isPinnedAttributesOpen])
   const pinnableAttributeOptions = useMemo(() => {
-    if (!activeObject) {
-      return []
-    }
-
     const pinnedSet = new Set(pinnedAttributeKeys)
-    const optionMap = new Map<string, { key: string; isInherited: boolean }>()
-    for (const key of Object.keys(activeObject.attributes).toSorted((left, right) => left.localeCompare(right))) {
-      if (!pinnedSet.has(key)) {
-        optionMap.set(key, { key, isInherited: false })
-      }
+    const options = new Map<string, { key: string; isInherited: boolean }>()
+    function addOption(id: string, isInherited = false) {
+      if (!options.has(id) && !pinnedSet.has(id)) options.set(id, { key: id, isInherited })
     }
-
+    for (const key of Object.keys(activeObjectAttributes)) addOption(attributeId(key))
     if (attributeColorInheritsParent) {
       for (const ancestor of activeObjectAncestors) {
-        for (const key of Object.keys(ancestor.attributes)) {
-          if (!optionMap.has(key) && !pinnedSet.has(key)) {
-            optionMap.set(key, { key, isInherited: true })
-          }
-        }
+        for (const key of Object.keys(ancestor.attributes)) addOption(attributeId(key), true)
       }
     }
+    for (const key of surfaceAttributeKeys) addOption(attributeId(key, 'surface'))
 
-    return Array.from(optionMap.values()).toSorted((left, right) =>
+    return Array.from(options.values()).toSorted((left, right) =>
       Number(left.isInherited) - Number(right.isInherited) ||
       left.key.localeCompare(right.key, undefined, { numeric: true, sensitivity: 'base' }),
     )
-  }, [activeObject, activeObjectAncestors, attributeColorInheritsParent, pinnedAttributeKeys])
+  }, [activeObjectAttributes, activeObjectAncestors, attributeColorInheritsParent, pinnedAttributeKeys, surfaceAttributeKeys])
   const pinnedAttributes = useMemo(() => {
     const ancestors = pinnedAttributeKeys.length > 0 && attributeColorInheritsParent
       ? activeObjectAncestors
@@ -334,20 +334,21 @@ function App() {
       }
     }
 
-    return pinnedAttributeKeys.map((key) => {
-      if (Object.prototype.hasOwnProperty.call(activeObjectAttributes, key)) {
-        return { key, hasValue: true, value: activeObjectAttributes[key], isInherited: false }
+    return pinnedAttributeKeys.map((id) => {
+      const { scope, key } = attributeField(id)
+      if (scope === 'surface') {
+        const value = key === 'type' ? inspectedSurface?.type : inspectedSurface?.attributes[key]
+        return { key: id, hasValue: value !== undefined, value, isInherited: false }
       }
-
-      if (inheritedAttributes.has(key)) {
-        return { key, hasValue: true, value: inheritedAttributes.get(key), isInherited: true }
+      if (Object.hasOwn(activeObjectAttributes, key)) {
+        return { key: id, hasValue: true, value: activeObjectAttributes[key], isInherited: false }
       }
-
-      return { key, hasValue: false, value: undefined, isInherited: false }
+      const isInherited = inheritedAttributes.has(key)
+      return { key: id, hasValue: isInherited, value: inheritedAttributes.get(key), isInherited }
     })
-  }, [activeObjectAncestors, activeObjectAttributes, attributeColorInheritsParent, pinnedAttributeKeys])
+  }, [activeObjectAncestors, activeObjectAttributes, attributeColorInheritsParent, pinnedAttributeKeys, inspectedSurface])
   const pinnedAttributeCount = pinnedAttributeKeys.length
-  const showSemanticSurfaces = appearanceMode === 'semantic'
+  const showSemanticSurfaces = appearanceMode === 'semantic' || attributeColorViewportState?.scope === 'surface'
   const availableDetailTabs = [
     hasDetailAttributes ? 'attributes' : null,
     hasDetailGeometryInfo ? 'geometries' : null,
@@ -355,10 +356,6 @@ function App() {
   const hasDetailContent = availableDetailTabs.length > 0
   const resolvedDetailTab = availableDetailTabs.includes(detailTab) ? detailTab : (availableDetailTabs[0] ?? 'attributes')
   const detailSelectionKey = `${selectedFeature?.id ?? 'none'}::${activeObject?.id ?? 'none'}`
-  const selectedFaceSemanticSurface =
-    editMode && activeObjectGeometry && selectedFaceIndex != null
-      ? activeObjectGeometry.semanticSurfaces[selectedFaceIndex] ?? null
-      : null
 
   const featureListItems = useMemo<FeatureListItem[]>(() => {
     if (!dataset) {
@@ -481,9 +478,9 @@ function App() {
 
   // Reconcile dependent preferences before committing a render, instead of effects
   // that first render stale controls and then schedule another commit.
-  const [previousAppearanceMode, setPreviousAppearanceMode] = useState(appearanceMode)
-  if (previousAppearanceMode !== appearanceMode) {
-    setPreviousAppearanceMode(appearanceMode)
+  const [previousShowSemanticSurfaces, setPreviousShowSemanticSurfaces] = useState(showSemanticSurfaces)
+  if (previousShowSemanticSurfaces !== showSemanticSurfaces) {
+    setPreviousShowSemanticSurfaces(showSemanticSurfaces)
     if (!showSemanticSurfaces) {
       setMobileInspectMode('object')
       patchSelection({ selectedSemanticSurface: null })
@@ -506,6 +503,7 @@ function App() {
       attributeColorModel.kind === 'categorical'
         ? DEFAULT_CATEGORICAL_COLOR_MAP_ID
         : DEFAULT_ATTRIBUTE_COLOR_MAP_ID
+    attributeColorMapIdsByKeyRef.current.set(attributeColorKey, wanted)
     if (attributeColorMapId !== wanted) {
       setAttributeColorMapId(wanted)
     }
@@ -793,28 +791,31 @@ function App() {
           : null
         : null
 
-    const availableAttributeKeys = new Set(
-      nextDataset.features.flatMap((feature) => feature.objects.flatMap((object) => Object.keys(object.attributes))),
-    )
+    const fields = collectAttributeFields(nextDataset)
+    const availableAttributeKeys = new Set([
+      ...fields.object.map((key) => attributeId(key)),
+      ...fields.surface.map((key) => attributeId(key, 'surface')),
+    ])
     const attributeSettings = state.appearance.attributeColor
     const restoredCustomColors: Record<string, Record<string, string>> = {}
     for (const settings of state.appearance.attributeColors ?? []) {
-      if (!availableAttributeKeys.has(settings.key)) continue
+      const id = attributeId(settings.key, settings.scope)
+      if (!availableAttributeKeys.has(id)) continue
       if (isAttributeColorMapId(settings.colorMapId)) {
-        attributeColorMapIdsByKeyRef.current.set(settings.key, settings.colorMapId)
+        attributeColorMapIdsByKeyRef.current.set(id, settings.colorMapId)
       }
       if (settings.domain) {
-        attributeColorDomainsByKeyRef.current.set(settings.key, { key: settings.key, ...settings.domain })
+        attributeColorDomainsByKeyRef.current.set(id, { key: id, ...settings.domain })
       }
-      attributeColorMapReversedByKeyRef.current.set(settings.key, settings.reversed)
-      attributeColorSeedsByKeyRef.current.set(settings.key, settings.categoricalSeed)
-      restoredCustomColors[settings.key] = settings.customColors
+      attributeColorMapReversedByKeyRef.current.set(id, settings.reversed)
+      attributeColorSeedsByKeyRef.current.set(id, settings.categoricalSeed)
+      restoredCustomColors[id] = settings.customColors
     }
-    const restoredAttributeKey = attributeSettings && availableAttributeKeys.has(attributeSettings.key)
-      ? attributeSettings.key
-      : null
-    const restoredPinnedAttributeKeys = [...new Set(state.filters.pinnedAttributeKeys)]
-      .filter((key) => availableAttributeKeys.has(key))
+    const activeId = attributeSettings ? attributeId(attributeSettings.key, attributeSettings.scope) : null
+    const restoredAttributeKey = activeId && availableAttributeKeys.has(activeId) ? activeId : null
+    const restoredPinnedAttributeKeys = [...new Set(state.filters.pinnedAttributeKeys.map((entry) =>
+      typeof entry === 'string' ? attributeId(entry) : attributeId(entry.key, entry.scope),
+    ))].filter((id) => availableAttributeKeys.has(id))
     if (restoredAttributeKey && !restoredPinnedAttributeKeys.includes(restoredAttributeKey)) {
       restoredPinnedAttributeKeys.push(restoredAttributeKey)
     }
@@ -1081,23 +1082,13 @@ function App() {
     }
     const categoricalSeed = attributeColorSeedsByKeyRef.current.get(key) ?? 0
     const cachedColorMapId = attributeColorMapIdsByKeyRef.current.get(key)
-    const analysis = dataset
-      ? analyzeAttributeValues(key, collectAttributeValues(dataset, key, attributeColorInheritsParent))
-      : null
-    const resolvedColorMapId = cachedColorMapId
-      ?? (analysis?.kind === 'categorical' ? DEFAULT_CATEGORICAL_COLOR_MAP_ID : DEFAULT_ATTRIBUTE_COLOR_MAP_ID)
-    const resolvedDomain = analysis?.kind === 'continuous'
-      ? attributeColorDomainsByKeyRef.current.get(key) ?? { key, min: analysis.dataMin, max: analysis.dataMax }
-      : null
-
-    attributeColorMapIdsByKeyRef.current.set(key, resolvedColorMapId)
     setAttributeColorKey(key)
-    setAttributeColorDomain(resolvedDomain)
-    setAttributeColorMapId(resolvedColorMapId)
+    setAttributeColorDomain(attributeColorDomainsByKeyRef.current.get(key) ?? null)
+    setAttributeColorMapId(cachedColorMapId ?? DEFAULT_ATTRIBUTE_COLOR_MAP_ID)
     setAttributeColorMapReversed(attributeColorMapReversedByKeyRef.current.get(key) ?? false)
     setAttributeCategoricalColorSeed(categoricalSeed)
     setAppearanceMode('colormap')
-  }, [attributeColorKey, attributeColorSeedsByKeyRef, attributeColorMapIdsByKeyRef, dataset, attributeColorInheritsParent, attributeColorDomainsByKeyRef, setAttributeColorKey, setAttributeColorDomain, setAttributeColorMapId, setAttributeColorMapReversed, attributeColorMapReversedByKeyRef, setAttributeCategoricalColorSeed, attributeColorMapId, attributeColorMapReversed, attributeCategoricalColorSeed, activeAttributeColorDomain])
+  }, [attributeColorKey, attributeColorSeedsByKeyRef, attributeColorMapIdsByKeyRef, attributeColorDomainsByKeyRef, setAttributeColorKey, setAttributeColorDomain, setAttributeColorMapId, setAttributeColorMapReversed, attributeColorMapReversedByKeyRef, setAttributeCategoricalColorSeed, attributeColorMapId, attributeColorMapReversed, attributeCategoricalColorSeed, activeAttributeColorDomain])
 
   const handleClearAttributeColor = useCallback(() => {
     setAttributeColorKey(null)
@@ -1799,7 +1790,7 @@ function App() {
         ])].filter((key) => key !== attributeColorKey).map((key) => {
           const domain = attributeColorDomainsByKeyRef.current.get(key)
           return {
-            key,
+            ...attributeField(key),
             inheritsParent: attributeColorInheritsParent,
             domain: domain ? { min: domain.min, max: domain.max } : null,
             colorMapId: attributeColorMapIdsByKeyRef.current.get(key) ?? DEFAULT_ATTRIBUTE_COLOR_MAP_ID,
@@ -1810,7 +1801,7 @@ function App() {
         }),
         attributeColor: attributeColorKey
           ? {
-              key: attributeColorKey,
+              ...attributeField(attributeColorKey),
               inheritsParent: attributeColorInheritsParent,
               domain: activeAttributeColorDomain
                 ? { min: activeAttributeColorDomain.min, max: activeAttributeColorDomain.max }
@@ -1834,7 +1825,10 @@ function App() {
         searchQuery,
         showOnlyInvalidFeatures,
         selectedErrorCodes,
-        pinnedAttributeKeys,
+        pinnedAttributeKeys: pinnedAttributeKeys.map((id) => {
+          const field = attributeField(id)
+          return field.scope === 'surface' ? { scope: 'surface' as const, key: field.key } : field.key
+        }),
       },
       measurement: {
         active: measurementActive,
@@ -2377,6 +2371,9 @@ function App() {
               <SemanticSurfacePanel
                 isOpen={isSemanticSurfaceOpen}
                 semanticSurface={selectedSemanticSurface}
+                pinnedAttributeKeys={pinnedAttributeKeys}
+                onPinAttribute={handlePinAttribute}
+                onUnpinAttribute={handleUnpinAttribute}
                 isMobileLayout={isMobileLayout}
                 onToggle={() => setIsSemanticSurfaceOpen((current) => !current)}
               />
@@ -2419,6 +2416,7 @@ function App() {
               appearanceMode={appearanceMode}
               colormapAvailable={availableAttributeColorViewportState != null}
               mobileInspectMode={mobileInspectMode}
+              showSemanticSurfaces={showSemanticSurfaces}
               onCycleAppearanceMode={cycleAppearanceMode}
               onSelectAppearanceMode={setAppearanceMode}
               onToggleMobileInspectMode={() =>

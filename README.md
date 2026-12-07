@@ -13,6 +13,7 @@ It started out specifically to inspect errors in CityJSON geometries, with the a
 - [val3dity](https://github.com/tudelft3d/val3dity) report loading and error visualization (generate with the val3dity `--report` flag)
 - Collapsible left sidebar with feature list, and feature details (attributes, val3dity errors, geometries)
 - Semantic surfaces visualisation
+- Color objects or semantic surfaces by numeric or categorical attributes. Pin a field in the info panel, then select its palette button.
 - Edit mode with face selection, ring cycling, vertex selection, and vertex movement
 - LoD selection
 - Shareable viewer state, including camera, selection, appearance, isolation, and inspect settings

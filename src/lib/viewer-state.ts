@@ -100,6 +100,7 @@ export type ViewerShareStateV1 = {
     attributeColors?: NonNullable<ViewerShareStateV1['appearance']['attributeColor']>[]
     attributeColor: {
       key: string
+      scope?: 'object' | 'surface'
       inheritsParent: boolean
       domain: { min: number; max: number } | null
       colorMapId: string
@@ -120,7 +121,7 @@ export type ViewerShareStateV1 = {
     searchQuery: string
     showOnlyInvalidFeatures: boolean
     selectedErrorCodes: number[] | null
-    pinnedAttributeKeys: string[]
+    pinnedAttributeKeys: Array<string | { scope: 'surface'; key: string }>
   }
   measurement: {
     active: boolean
@@ -524,7 +525,9 @@ function isViewerShareStateV1(value: Record<string, unknown>): value is ViewerSh
     typeof filters.searchQuery === 'string' &&
     typeof filters.showOnlyInvalidFeatures === 'boolean' &&
     (filters.selectedErrorCodes === null || (Array.isArray(filters.selectedErrorCodes) && filters.selectedErrorCodes.every(isNonNegativeInteger))) &&
-    Array.isArray(filters.pinnedAttributeKeys) && filters.pinnedAttributeKeys.every((entry) => typeof entry === 'string') &&
+    Array.isArray(filters.pinnedAttributeKeys) && filters.pinnedAttributeKeys.every((entry) =>
+      typeof entry === 'string' || (isRecord(entry) && entry.scope === 'surface' && typeof entry.key === 'string'),
+    ) &&
     typeof measurement.active === 'boolean' &&
     Array.isArray(measurement.points) && measurement.points.length <= 2 && measurement.points.every(isVec3)
   )
@@ -535,6 +538,7 @@ function isAttributeColorSettings(value: unknown) {
   const { domain, customColors } = value
   return (
     typeof value.key === 'string' &&
+    (value.scope === undefined || value.scope === 'object' || value.scope === 'surface') &&
     typeof value.inheritsParent === 'boolean' &&
     (domain === null || (isRecord(domain) && isFiniteNumber(domain.min) && isFiniteNumber(domain.max))) &&
     typeof value.colorMapId === 'string' &&

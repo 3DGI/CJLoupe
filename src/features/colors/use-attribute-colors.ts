@@ -1,19 +1,19 @@
-import { collectAttributeValues } from 'vimoc/cityjson-core/attributes'
-import { analyzeAttributeValues, colorizeAttributeAnalysis } from 'vimoc/colors/analysis'
+import { analyzeAttributeField, attributeField } from './attribute-fields'
+import { attributeColorState, colorizeAttributeAnalysis } from 'vimoc/colors/analysis'
 import type { AttributeColorDomain, AttributeColorMapId } from 'vimoc/colors/palettes'
-import { ATTRIBUTE_COLOR_MISSING, DEFAULT_ATTRIBUTE_COLOR_MAP_ID, getContinuousAttributeColorMapColors } from 'vimoc/colors/palettes'
+import { DEFAULT_ATTRIBUTE_COLOR_MAP_ID, getContinuousAttributeColorMapColors } from 'vimoc/colors/palettes'
 import { useMemo, useRef, useState } from 'react'
 
 import type {
   ViewerAppearanceMode,
-  ViewerAttributeColorState,
+  LayerAttributeColorState,
   ViewerDataset
 } from '@/types/cityjson'
 
 
 const EMPTY_ATTRIBUTES: Record<string, string> = {}
 
-export function useAttributeColors(dataset: ViewerDataset | null, appearanceMode: ViewerAppearanceMode) {
+export function useAttributeColors(dataset: ViewerDataset | null, appearanceMode: ViewerAppearanceMode, geometryRevision: number) {
   const attributeColorDomainsByKeyRef = useRef<Map<string, AttributeColorDomain>>(new Map())
   const attributeColorMapIdsByKeyRef = useRef<Map<string, AttributeColorMapId>>(new Map())
   const attributeColorMapReversedByKeyRef = useRef<Map<string, boolean>>(new Map())
@@ -32,16 +32,19 @@ export function useAttributeColors(dataset: ViewerDataset | null, appearanceMode
   const customCategoricalColorsForAttribute = attributeColorKey
     ? customCategoricalColorMaps[attributeColorKey] ?? EMPTY_ATTRIBUTES
     : EMPTY_ATTRIBUTES
-  const attributeAnalysis = useMemo(
-    () => dataset && attributeColorKey
-      ? analyzeAttributeValues(attributeColorKey, collectAttributeValues(dataset, attributeColorKey, attributeColorInheritsParent))
-      : null,
-    [dataset, attributeColorKey, attributeColorInheritsParent],
-  )
-  const attributeColorModel = useMemo(
-    () => colorizeAttributeAnalysis(attributeAnalysis, attributeColorMapId, attributeColorMapColors, attributeCategoricalColorSeed, customCategoricalColorsForAttribute as Record<string, string>),
-    [attributeAnalysis, attributeColorMapId, attributeColorMapColors, attributeCategoricalColorSeed, customCategoricalColorsForAttribute],
-  )
+  const scope = attributeColorKey ? attributeField(attributeColorKey).scope : 'object'
+  const surfaceRevision = scope === 'surface' ? geometryRevision : 0
+  const inheritFromParents = scope === 'object' && attributeColorInheritsParent
+  const attributeAnalysis = useMemo(() => {
+    // Deleting or restoring a face changes surface membership in place.
+    void surfaceRevision
+    return dataset && attributeColorKey ? analyzeAttributeField(dataset, attributeColorKey, inheritFromParents) : null
+  }, [dataset, attributeColorKey, inheritFromParents, surfaceRevision])
+  const attributeColorModel = useMemo(() => {
+    const model = colorizeAttributeAnalysis(attributeAnalysis, attributeColorMapId, attributeColorMapColors, attributeCategoricalColorSeed, customCategoricalColorsForAttribute)
+    // Keep the original field name for vimoc's deterministic categorical colors.
+    return model && attributeColorKey ? { ...model, key: attributeColorKey } : null
+  }, [attributeAnalysis, attributeColorKey, attributeColorMapId, attributeColorMapColors, attributeCategoricalColorSeed, customCategoricalColorsForAttribute])
   const activeAttributeColorDomain = useMemo(() => {
     if (!attributeColorModel || attributeColorModel.kind !== 'continuous') {
       return null
@@ -57,7 +60,7 @@ export function useAttributeColors(dataset: ViewerDataset | null, appearanceMode
       max: attributeColorModel.dataMax,
     }
   }, [attributeColorDomain, attributeColorModel])
-  const availableAttributeColorViewportState = useMemo<ViewerAttributeColorState | null>(() => {
+  const availableAttributeColorViewportState = useMemo<LayerAttributeColorState | null>(() => {
     if (!attributeColorModel) {
       return null
     }
@@ -67,17 +70,8 @@ export function useAttributeColors(dataset: ViewerDataset | null, appearanceMode
         return null
       }
 
-      return {
-        mode: 'direct',
-        valuesByObjectKey: attributeColorModel.valuesByObjectKey,
-        directColorsByObjectKey: attributeColorModel.directColorsByObjectKey,
-        domainMin: 0,
-        domainMax: Math.max(attributeColorModel.categories.length - 1, 1),
-        dataMin: 0,
-        dataMax: Math.max(attributeColorModel.categories.length - 1, 1),
-        colors: attributeColorModel.categories.slice(0, 10).map((category) => category.color),
-        missingColor: ATTRIBUTE_COLOR_MISSING,
-      }
+      const colors = attributeColorModel.categories.slice(0, 10).map((category) => category.color)
+      return attributeColorState(attributeColorModel, scope, colors)
     }
 
     if (!activeAttributeColorDomain || attributeColorModel.continuousCount === 0) {
@@ -85,16 +79,11 @@ export function useAttributeColors(dataset: ViewerDataset | null, appearanceMode
     }
 
     return {
-      mode: 'continuous',
-      valuesByObjectKey: attributeColorModel.valuesByObjectKey,
+      ...attributeColorState(attributeColorModel, scope, attributeColorMapColors),
       domainMin: activeAttributeColorDomain.min,
       domainMax: activeAttributeColorDomain.max,
-      dataMin: attributeColorModel.dataMin,
-      dataMax: attributeColorModel.dataMax,
-      colors: attributeColorMapColors,
-      missingColor: ATTRIBUTE_COLOR_MISSING,
     }
-  }, [activeAttributeColorDomain, attributeColorMapColors, attributeColorModel])
+  }, [activeAttributeColorDomain, attributeColorMapColors, attributeColorModel, scope])
   const attributeColorViewportState = appearanceMode === 'colormap'
     ? availableAttributeColorViewportState
     : null

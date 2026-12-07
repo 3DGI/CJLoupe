@@ -40,7 +40,7 @@ import type {
   PolygonRings,
   Vec3,
   ViewerAppearanceMode,
-  ViewerAttributeColorState,
+  LayerAttributeColorState,
   ViewerCityObject,
   ViewerDataset,
   ViewerFeature,
@@ -95,7 +95,7 @@ type CityViewportProps = {
   ref?: Ref<CityViewportHandle>
   data: ViewerDataset | null
   appearanceMode: ViewerAppearanceMode
-  attributeColor: ViewerAttributeColorState | null
+  attributeColor: LayerAttributeColorState | null
   theme: Theme
   cameraFocalLength: number
   hideOccludedEditEdges: boolean
@@ -718,7 +718,7 @@ function CityViewport(props: CityViewportProps) {
 
       const usesMobileTapSelection = latest.mobileInteraction
       const picksSemanticSurface = usesMobileTapSelection
-        ? latest.appearanceMode === 'semantic' && latest.mobileSelectionMode === 'surface'
+        ? (latest.appearanceMode === 'semantic' || latest.attributeColor?.scope === 'surface') && latest.mobileSelectionMode === 'surface'
         : !latest.editMode && latest.pickingMode === 'face'
 
       if (!usesMobileTapSelection) {
@@ -1265,7 +1265,11 @@ function CityViewport(props: CityViewportProps) {
 
     runtime.normalColorUniforms.enabled.value = 0
     const previousAppearanceMode = runtime.appearanceMode
-    if (previousAppearanceMode === appearanceMode) {
+    // Surface attributes require batched vertices. Regular appearance can
+    // require standalone meshes to display per-face validation errors.
+    const needsBatches = appearanceMode === 'semantic' || appearanceMode === 'colormap'
+    const hasStandaloneMeshes = runtime.meshesByRenderKey.size > 0
+    if (previousAppearanceMode === appearanceMode && !(needsBatches && hasStandaloneMeshes)) {
       runtime.frame.request()
       return
     }
@@ -1274,9 +1278,7 @@ function CityViewport(props: CityViewportProps) {
     syncRuntimeAttributeColor(runtime, latest.attributeColor)
 
     if (currentData) {
-      const semanticModeChanged = previousAppearanceMode === 'semantic' || appearanceMode === 'semantic'
-      const needsRebuild = semanticModeChanged &&
-        shouldRebuildForSemanticModeToggle(runtime, currentData, latest, appearanceMode === 'semantic')
+      const needsRebuild = needsBatches ? hasStandaloneMeshes : hasDisplayedFaceErrors(currentData, latest)
       if (needsRebuild) {
         rebuildScene(runtime, currentData, latest)
       } else {
@@ -1419,16 +1421,7 @@ function ensureFeatureDraft(runtime: Runtime, feature: ViewerFeature) {
   return draftVertices
 }
 
-function shouldRebuildForSemanticModeToggle(
-  runtime: Runtime,
-  data: ViewerDataset,
-  selection: ViewSelection,
-  nextShowSemanticSurfaces: boolean,
-) {
-  if (nextShowSemanticSurfaces) {
-    return runtime.meshesByRenderKey.size > 0
-  }
-
+function hasDisplayedFaceErrors(data: ViewerDataset, selection: ViewSelection) {
   for (const feature of data.features) {
     for (const object of feature.objects) {
       const objectGeometries = resolveDisplayedObjectGeometries(feature, object, selection)

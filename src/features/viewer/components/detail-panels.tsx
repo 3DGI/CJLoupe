@@ -49,6 +49,7 @@ import { Switch } from '@/components/ui/switch'
 import { errorColor } from 'vimoc/colors/error-palette'
 import { semanticSurfaceColor } from 'vimoc/colors/semantic-surface-colors'
 import { cn } from '@/lib/utils'
+import { attributeId, attributeField } from '@/features/colors/attribute-fields'
 import type {
   ViewerCityObject,
   ViewerObjectGeometry,
@@ -350,50 +351,54 @@ export const AttributeList = memo(function AttributeList({
 
   return (
     <dl className="m-0 flex min-w-0 flex-col gap-2">
-      {entries.map(([key, value]) => (
-        <div
-          key={key}
-          className={cn(
-            'min-w-0 w-full overflow-hidden rounded-sm border px-2.5 py-1.5 transition',
-            pinnedAttributeSet?.has(key)
-              ? 'border-primary/25 bg-primary/7'
-              : 'border-foreground/8 bg-foreground/3',
-          )}
-        >
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <dt className="m-0 min-w-0 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-                {key}
-              </dt>
-              <dd className="m-0 mt-1 min-w-0 max-w-full">
-                <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden">
-                  <div className="w-fit min-w-full pr-2 whitespace-nowrap text-[13px] leading-5 text-foreground/80">
-                    {formatValue(value)}
-                  </div>
-                </div>
-              </dd>
-            </div>
-            {canPinAttributes && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn(
-                  'mt-0.5 h-7 w-7 shrink-0 rounded-[3px]',
-                  pinnedAttributeSet?.has(key)
-                    ? 'text-primary hover:bg-primary/12 hover:text-primary'
-                    : 'text-muted-foreground hover:bg-accent/10 hover:text-foreground',
-                )}
-                onClick={() => (pinnedAttributeSet?.has(key) ? onUnpinAttribute(key) : onPinAttribute(key))}
-                aria-label={pinnedAttributeSet?.has(key) ? `Unpin ${key}` : `Pin ${key}`}
-                title={pinnedAttributeSet?.has(key) ? `Unpin ${key}` : `Pin ${key}`}
-              >
-                {pinnedAttributeSet?.has(key) ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-              </Button>
+      {entries.map(([key, value]) => {
+        const id = attributeId(key)
+        const isPinned = pinnedAttributeSet?.has(id)
+        return (
+          <div
+            key={key}
+            className={cn(
+              'min-w-0 w-full overflow-hidden rounded-sm border px-2.5 py-1.5 transition',
+              isPinned
+                ? 'border-primary/25 bg-primary/7'
+                : 'border-foreground/8 bg-foreground/3',
             )}
+          >
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <dt className="m-0 min-w-0 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+                  {key}
+                </dt>
+                <dd className="m-0 mt-1 min-w-0 max-w-full">
+                  <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden">
+                    <div className="w-fit min-w-full pr-2 whitespace-nowrap text-[13px] leading-5 text-foreground/80">
+                      {formatValue(value)}
+                    </div>
+                  </div>
+                </dd>
+              </div>
+              {canPinAttributes && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    'mt-0.5 h-7 w-7 shrink-0 rounded-[3px]',
+                    isPinned
+                      ? 'text-primary hover:bg-primary/12 hover:text-primary'
+                      : 'text-muted-foreground hover:bg-accent/10 hover:text-foreground',
+                  )}
+                  onClick={() => (isPinned ? onUnpinAttribute(id) : onPinAttribute(id))}
+                  aria-label={isPinned ? `Unpin ${key}` : `Pin ${key}`}
+                  title={isPinned ? `Unpin ${key}` : `Pin ${key}`}
+                >
+                  {isPinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </dl>
   )
 })
@@ -571,6 +576,11 @@ export function InfoPanel({
   )
 }
 
+function attributeLabel(id: string) {
+  const { scope, key } = attributeField(id)
+  return scope === 'surface' ? `Surface · ${key}` : key
+}
+
 export function PinnedAttributesSettingsPopover({
   inheritsParent,
   onInheritsParentChange,
@@ -586,7 +596,7 @@ export function PinnedAttributesSettingsPopover({
   const filteredOptions = useMemo(() => {
     const query = search.trim().toLowerCase()
     if (!query) return pinnableAttributeOptions
-    return pinnableAttributeOptions.filter((entry) => entry.key.toLowerCase().includes(query))
+    return pinnableAttributeOptions.filter((entry) => attributeLabel(entry.key).toLowerCase().includes(query))
   }, [pinnableAttributeOptions, search])
 
   return (
@@ -596,7 +606,7 @@ export function PinnedAttributesSettingsPopover({
           <FieldLabel htmlFor="inherit-parent-attributes" className="text-xs text-foreground/86">
             Inherited values
           </FieldLabel>
-          <FieldDescription className="text-[11px]">Use parent value when missing</FieldDescription>
+          <FieldDescription className="text-[11px]">Use parent values for missing object attributes</FieldDescription>
         </FieldContent>
         <Switch
           id="inherit-parent-attributes"
@@ -638,7 +648,7 @@ export function PinnedAttributesSettingsPopover({
                 <Pin className="size-3 shrink-0 text-muted-foreground" />
               )}
               <span className="min-w-0 flex-1 truncate font-mono text-[11px] uppercase tracking-[0.12em] text-foreground/82">
-                {entry.key}
+                {attributeLabel(entry.key)}
               </span>
             </button>
           ))
@@ -653,6 +663,9 @@ export function SemanticSurfacePanel({
   isOpen,
   isMobileLayout,
   onToggle,
+  pinnedAttributeKeys,
+  onPinAttribute,
+  onUnpinAttribute,
 }: {
   semanticSurface: {
     objectId: string
@@ -662,6 +675,9 @@ export function SemanticSurfacePanel({
   }
   isOpen: boolean
   isMobileLayout: boolean
+  pinnedAttributeKeys: string[]
+  onPinAttribute: (id: string) => void
+  onUnpinAttribute: (id: string) => void
   onToggle: () => void
 }) {
   const surfaceColor = semanticSurfaceColor(semanticSurface.surface.type)
@@ -699,7 +715,13 @@ export function SemanticSurfacePanel({
       {isOpen && (
         <ScrollArea className="min-h-0 flex-1 border-t border-border/45">
           <div className="p-2">
-            <SemanticSurfaceInfoSection semanticSurface={semanticSurface} />
+            <SemanticSurfaceInfoSection
+              surface={semanticSurface.surface}
+              canPin={!isMobileLayout}
+              pinnedAttributeKeys={pinnedAttributeKeys}
+              onPinAttribute={onPinAttribute}
+              onUnpinAttribute={onUnpinAttribute}
+            />
           </div>
         </ScrollArea>
       )}
@@ -736,6 +758,7 @@ export function PinnedAttributesInfoSection({
       </div>
       {pinnedAttributes.length > 0 ? (
         pinnedAttributes.map((entry) => {
+          const { scope, key } = attributeField(entry.key)
           const isActiveColorAttribute = activeAttributeColorKey === entry.key
 
           return (
@@ -759,7 +782,7 @@ export function PinnedAttributesInfoSection({
                     isActiveColorAttribute ? 'text-primary' : 'text-muted-foreground/78',
                   )}
                 >
-                  {entry.key}
+                  {attributeLabel(entry.key)}
                 </span>
               </div>
               <div className="min-w-0 truncate text-[12px] leading-5 text-foreground/82">
@@ -772,8 +795,8 @@ export function PinnedAttributesInfoSection({
                   size="icon"
                   className="size-5 shrink-0 rounded-[3px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => onUnpinAttribute(entry.key)}
-                  aria-label={`Unpin ${entry.key}`}
-                  title={`Unpin ${entry.key}`}
+                  aria-label={`Unpin ${attributeLabel(entry.key)}`}
+                  title={`Unpin ${attributeLabel(entry.key)}`}
                 >
                   <PinOff className="size-3" />
                 </Button>
@@ -786,8 +809,8 @@ export function PinnedAttributesInfoSection({
                     isActiveColorAttribute && 'border border-primary text-primary hover:bg-primary/10 hover:text-primary',
                   )}
                   onClick={() => onColorAttribute(entry.key)}
-                  aria-label={`Color objects by ${entry.key}`}
-                  title={`Color objects by ${entry.key}`}
+                  aria-label={`Color ${scope === 'surface' ? 'surfaces' : 'objects'} by ${key}`}
+                  title={`Color ${scope === 'surface' ? 'surfaces' : 'objects'} by ${key}`}
                 >
                   <Palette className="size-3" />
                 </Button>
@@ -804,25 +827,24 @@ export function PinnedAttributesInfoSection({
   )
 }
 
-export function SemanticSurfaceInfoSection({
-  semanticSurface,
+function SemanticSurfaceInfoSection({
+  surface,
+  canPin,
+  pinnedAttributeKeys,
+  onPinAttribute,
+  onUnpinAttribute,
 }: {
-  semanticSurface: {
-    objectId: string
-    geometryIndex: number
-    faceIndex: number
-    surface: ViewerSemanticSurface
-  }
+  surface: ViewerSemanticSurface
+  canPin: boolean
+  pinnedAttributeKeys: string[]
+  onPinAttribute: (id: string) => void
+  onUnpinAttribute: (id: string) => void
 }) {
-  const attributeEntries = Object.entries(semanticSurface.surface.attributes)
-
-  if (attributeEntries.length === 0) {
-    return <p className="text-sm text-muted-foreground">No semantic surface attributes.</p>
-  }
+  const attributeEntries = Object.entries({ type: surface.type, ...surface.attributes })
 
   return (
     <div className="grid min-w-0">
-      <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1.45fr)] items-center gap-1 border-b border-border/55 px-1.5 py-1">
+      <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1.45fr)_auto] items-center gap-1 border-b border-border/55 px-1.5 py-1">
         <div className="font-mono text-[9px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
           Attribute
         </div>
@@ -830,19 +852,34 @@ export function SemanticSurfaceInfoSection({
           Value
         </div>
       </div>
-      {attributeEntries.map(([key, value]) => (
-        <div
-          key={key}
-          className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1.45fr)] items-center gap-1 border-b border-border/35 px-1.5 py-1 last:border-b-0"
-        >
-          <span className="min-w-0 truncate font-mono text-[10px] uppercase leading-5 tracking-[0.12em] text-muted-foreground/78">
-            {key}
-          </span>
-          <span className="min-w-0 truncate text-[12px] leading-5 text-foreground/82">
-            {formatValue(value)}
-          </span>
-        </div>
-      ))}
+      {attributeEntries.map(([key, value]) => {
+        const id = attributeId(key, 'surface')
+        const isPinned = pinnedAttributeKeys.includes(id)
+        return (
+          <div
+            key={key}
+            className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1.45fr)_auto] items-center gap-1 border-b border-border/35 px-1.5 py-1 last:border-b-0"
+          >
+            <span className="min-w-0 truncate font-mono text-[10px] uppercase leading-5 tracking-[0.12em] text-muted-foreground/78">
+              {key}
+            </span>
+            <span className="min-w-0 truncate text-[12px] leading-5 text-foreground/82">
+              {formatValue(value)}
+            </span>
+            {canPin && key !== 'parent' && key !== 'children' && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => isPinned ? onUnpinAttribute(id) : onPinAttribute(id)}
+                aria-label={`${isPinned ? 'Unpin' : 'Pin'} surface ${key}`}
+                title={`${isPinned ? 'Unpin' : 'Pin'} surface ${key}`}
+              >
+                {isPinned ? <PinOff /> : <Pin />}
+              </Button>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -1083,32 +1120,34 @@ export function AttributeColorSection({
                   <span>Min</span>
                   <span>Max</span>
                 </div>
-                <Slider
-                  min={rangeMin}
-                  max={rangeMax}
-                  step={rangeSpan / 200}
-                  value={[visibleDomain.min, visibleDomain.max]}
-                  minStepsBetweenValues={0}
-                  onValueChange={(value) => {
-                    const [nextMin, nextMax] = value as readonly number[]
-                    if (nextMin == null || nextMax == null) return
-                    previewDomain({
-                      key: model.key,
-                      min: Math.min(nextMin, nextMax),
-                      max: Math.max(nextMin, nextMax),
-                    })
-                  }}
-                  onValueCommitted={(value) => {
-                    const [nextMin, nextMax] = value as readonly number[]
-                    if (nextMin == null || nextMax == null) return
-                    commitDomain({
-                      key: model.key,
-                      min: Math.min(nextMin, nextMax),
-                      max: Math.max(nextMin, nextMax),
-                    })
-                  }}
-                  aria-label="Attribute color range"
-                />
+                {rangeMax > rangeMin && (
+                  <Slider
+                    min={rangeMin}
+                    max={rangeMax}
+                    step={rangeSpan / 200}
+                    value={[visibleDomain.min, visibleDomain.max]}
+                    minStepsBetweenValues={0}
+                    onValueChange={(value) => {
+                      const [nextMin, nextMax] = value as readonly number[]
+                      if (nextMin == null || nextMax == null) return
+                      previewDomain({
+                        key: model.key,
+                        min: Math.min(nextMin, nextMax),
+                        max: Math.max(nextMin, nextMax),
+                      })
+                    }}
+                    onValueCommitted={(value) => {
+                      const [nextMin, nextMax] = value as readonly number[]
+                      if (nextMin == null || nextMax == null) return
+                      commitDomain({
+                        key: model.key,
+                        min: Math.min(nextMin, nextMax),
+                        max: Math.max(nextMin, nextMax),
+                      })
+                    }}
+                    aria-label="Attribute color range"
+                  />
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Input

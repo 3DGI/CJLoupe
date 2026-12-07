@@ -96,6 +96,20 @@ describe('viewer-state codec', () => {
     }, 2))).toThrow('structure')
   })
 
+  test('preserves same-named object and surface pins and color settings', () => {
+    const object = state.appearance.attributeColor!
+    const surface = { ...object, scope: 'surface' as const, domain: { min: 4, max: 8 } }
+    const shared = {
+      ...state,
+      appearance: { ...state.appearance, attributeColor: surface, attributeColors: [object] },
+      filters: { ...state.filters, pinnedAttributeKeys: [object.key, { scope: surface.scope, key: surface.key }] },
+    }
+    expect(decodeViewerState(encodeViewerState(shared))).toEqual(shared)
+    expect(() => decodeViewerState(encodeRawState({
+      ...shared, appearance: { ...shared.appearance, attributeColor: { ...surface, scope: 'invalid' } },
+    }))).toThrow('structure')
+  })
+
   test('round-trips Unicode state through base64url', () => {
     const encoded = encodeViewerState(state)
     expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/)
